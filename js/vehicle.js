@@ -1,0 +1,1508 @@
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=10.53';
+
+export const WHEEL_LAYOUT = Object.freeze([
+  { x: 1.50, z: 0.94, index: 0 },
+  { x: -1.50, z: 0.94, index: 1 },
+  { x: 1.50, z: -0.94, index: 2 },
+  { x: -1.50, z: -0.94, index: 3 },
+]);
+
+// Rapier interaction groups: membership is the high 16 bits, filter is the
+// low 16 bits. Static/embedded rocks keep their own membership so the flat
+// chassis tub can ignore them, while the loose cavity stones use membership
+// 0x0008 and do collide with the body shell as well as the wheel rays.
+export const COLLISION_GROUPS = Object.freeze({
+  terrain: 0x0001,
+  rock: 0x0002,
+  chassis: 0x0004,
+  rockGroups: (0x0002 << 16) | 0xFFFF,
+  // Body shell: terrain (0x0001), itself (0x0004), and the loose cavity
+  // stones (0x0008). Large embedded boulders (0x0002) stay wheel-only so the
+  // flat tub underside cannot snag; the wheel rays still see every rock.
+  chassisClearanceGroups: (0x0004 << 16) | 0x000D,
+});
+
+export const WHEEL_GEOMETRY = Object.freeze({
+  tireHalfWidth: 0.16,
+  bodyArchRadius: 0.758,
+  fenderInnerRadius: 0.758,
+  fenderOuterRadius: 0.793,
+  linerInnerRadius: 0.733,
+  linerOuterRadius: 0.758,
+  linerZ: 0.52,
+});
+
+// Swing-arm / coilover hardpoints in chassis-local metres. The lower arm
+// pivots inboard on the chassis rail and carries the hub on a circular arc;
+// the coilover runs from the chassis shock tower down to the hub carrier.
+export const SUSPENSION_GEOMETRY = Object.freeze({
+  ...DOUBLE_WISHBONE_GEOMETRY,
+  coilRadius: 0.045,
+  coilWireRadius: 0.009,
+});
+
+// Collider envelopes shared with the diagnostics so the physical chassis,
+// bumpers and skid plate can be checked against the visible mesh.
+export const BODY_COLLIDER_LAYOUT = Object.freeze({
+  tub: { half: [2.10, 0.26, 0.90], round: 0.03, at: [-0.03, 0.0, 0] },
+  parts: Object.freeze([
+    { name: 'hood', half: [0.88, 0.08, 0.89], at: [1.26, 0.12, 0], round: 0.02 },
+    { name: 'hoodBulge', half: [0.44, 0.0425, 0.31], at: [1.32, 0.242, 0], round: 0.015 },
+    { name: 'grille', half: [0.08, 0.28, 0.89], at: [2.13, -0.02, 0], round: 0.02 },
+    { name: 'tailgate', half: [0.06, 0.34, 0.90], at: [-2.18, -0.02, 0], round: 0.02 },
+    { name: 'doorLeft', half: [0.495, 0.215, 0.03], at: [-0.10, -0.015, 0.921], round: 0.015 },
+    { name: 'doorRight', half: [0.495, 0.215, 0.03], at: [-0.10, -0.015, -0.921], round: 0.015 },
+    { name: 'frontBumper', half: [0.06, 0.06, 0.95], at: [2.28, -0.13, 0], round: 0.02 },
+    { name: 'rearBumper', half: [0.055, 0.06, 0.94], at: [-2.24, -0.32, 0], round: 0.02 },
+    { name: 'skidFloor', half: [1.70, 0.0275, 0.51], at: [-0.18, -0.49, 0], round: 0.02 },
+    { name: 'frontSkid', half: [0.19, 0.0325, 0.61], at: [1.94, -0.245, 0], round: 0.02, rotZ: -0.10 },
+    { name: 'winch', half: [0.025, 0.05, 0.10], at: [2.36, -0.105, 0], round: 0.01 },
+  ]),
+});
+
+function material(THREE, color, roughness = 1, metalness = 0) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
+}
+
+function beam(THREE, parent, from, to, radius, finish) {
+  const direction = new THREE.Vector3().subVectors(to, from);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, direction.length(), 7), finish);
+  mesh.position.copy(from).add(to).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function makeTire(THREE, beamFn, group, scale, finish) {
+  const tire = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.44 * scale, 0.44 * scale, 0.32 * scale, 28, 1),
+    finish.rubber,
+  );
+  tire.rotation.x = Math.PI / 2;
+  group.add(tire);
+
+  for (const side of [-1, 1]) {
+    const sidewall = new THREE.Mesh(
+      new THREE.TorusGeometry(0.398 * scale, 0.040 * scale, 8, 28), finish.dark,
+    );
+    sidewall.position.z = side * 0.165 * scale;
+    group.add(sidewall);
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.325 * scale, 0.024 * scale, 8, 32), finish.rim,
+    );
+    rim.position.z = side * 0.171 * scale;
+    group.add(rim);
+
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.296 * scale, 0.296 * scale, 0.022 * scale, 12), finish.rim);
+    dish.rotation.x = Math.PI / 2; dish.position.z = side * 0.166 * scale; group.add(dish);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.095 * scale, 0.095 * scale, 0.045 * scale, 12), finish.hub);
+    hub.rotation.x = Math.PI / 2; hub.position.z = side * 0.185 * scale; group.add(hub);
+    for (let spoke = 0; spoke < 10; spoke++) {
+      const angle = spoke * Math.PI / 5;
+      beamFn(group,
+        new THREE.Vector3(Math.cos(angle) * 0.09 * scale, Math.sin(angle) * 0.09 * scale, side * 0.181 * scale),
+        new THREE.Vector3(Math.cos(angle + 0.12) * 0.282 * scale, Math.sin(angle + 0.12) * 0.282 * scale, side * 0.181 * scale),
+        0.021 * scale, finish.hub);
+      const lug = new THREE.Mesh(new THREE.SphereGeometry(0.018 * scale, 8, 6), finish.bolt);
+      lug.position.set(Math.cos(angle) * 0.268 * scale, Math.sin(angle) * 0.268 * scale, side * 0.184 * scale);
+      group.add(lug);
+    }
+    const beadlock = new THREE.Mesh(
+      new THREE.TorusGeometry(0.345 * scale, 0.012 * scale, 7, 32), finish.bolt,
+    );
+    beadlock.position.z = side * 0.174 * scale; group.add(beadlock);
+    for (let boltIndex = 0; boltIndex < 16; boltIndex++) {
+      const angle = boltIndex * Math.PI * 2 / 16;
+      const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.012 * scale, 8, 6), finish.bolt);
+      bolt.position.set(Math.cos(angle) * 0.345 * scale, Math.sin(angle) * 0.345 * scale, side * 0.181 * scale);
+      group.add(bolt);
+    }
+  }
+
+  // Broad, staggered tread blocks are visible from both the side and front.
+  for (let i = 0; i < 24; i++) {
+    const angle = i * Math.PI * 2 / 24;
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.15 * scale, 0.075 * scale, 0.30 * scale), finish.tread);
+    block.position.set(Math.cos(angle) * 0.398 * scale, Math.sin(angle) * 0.398 * scale, 0);
+    block.rotation.z = angle + Math.PI / 2;
+    block.castShadow = true; group.add(block);
+    for (const side of [-1, 1]) {
+      const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.105 * scale, 0.075 * scale, 0.055 * scale), finish.tread);
+      shoulder.position.set(Math.cos(angle) * 0.392 * scale, Math.sin(angle) * 0.392 * scale, side * 0.162 * scale);
+      shoulder.rotation.z = angle + Math.PI / 2; group.add(shoulder);
+    }
+  }
+}
+
+function makeWheelWellLiner(THREE, centerX, centerY, side, finish,
+  startAngle = 0, endAngle = Math.PI, depth = 0.04, zInner = WHEEL_GEOMETRY.linerZ) {
+  const shape = new THREE.Shape();
+  const outer = WHEEL_GEOMETRY.linerOuterRadius, inner = WHEEL_GEOMETRY.linerInnerRadius;
+  // Stop the lining above the lower body edge so no arc tail hangs out below
+  // the wheel opening.
+  const bodyBottom = -0.30;
+  if (centerY < bodyBottom && centerY + outer > bodyBottom) {
+    const a = Math.asin(Math.max(-1, Math.min(1, (bodyBottom - centerY) / outer)));
+    startAngle = Math.max(startAngle, a);
+    endAngle = Math.min(endAngle, Math.PI - a);
+  }
+  for (let i = 0; i <= 32; i++) {
+    const angle = startAngle + (endAngle - startAngle) * i / 32;
+    const x = centerX + Math.cos(angle) * outer, y = centerY + Math.sin(angle) * outer;
+    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+  }
+  for (let i = 32; i >= 0; i--) {
+    const angle = startAngle + (endAngle - startAngle) * i / 32;
+    shape.lineTo(centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner);
+  }
+  shape.closePath();
+  const liner = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 }),
+    finish.archBlack ?? finish.liner);
+  // Keep the dark backing inboard of the tire sidewall so it never overlaps
+  // the spinning/steering tire volume.
+  liner.position.z = side * zInner - (side < 0 ? depth : 0);
+  liner.castShadow = true; liner.receiveShadow = true;
+  return liner;
+}
+
+function makeFenderAccent(THREE, centerX, centerY, side, finish) {
+  const points = [];
+  for (let i = 0; i <= 24; i++) {
+    const angle = Math.PI * i / 24;
+    points.push(new THREE.Vector3(centerX + Math.cos(angle) * 0.805,
+      centerY + Math.sin(angle) * 0.805, side * 1.002));
+  }
+  const curve = new THREE.CatmullRomCurve3(points);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.014, 6, false), finish.blueEdge);
+  mesh.castShadow = true; return mesh;
+}
+
+function makeArchSidePanel(THREE, centerX, centerY, radius, xStart, xEnd, yBottom, yTop, z, thickness, finish) {
+  const dy = yBottom - centerY;
+  const dx = Math.sqrt(Math.max(0, radius * radius - dy * dy));
+  const left = centerX - dx, right = centerX + dx;
+  const angleLeft = Math.atan2(dy, left - centerX);
+  let angleRight = Math.atan2(dy, right - centerX);
+  // If the front wheel opening would run past the front edge of the side
+  // panel, end the arch on the vertical panel edge instead of producing a
+  // protruding pointed lip in front of the bodywork.
+  let clippedRight = false;
+  if (right > xEnd) {
+    const edgeDx = xEnd - centerX;
+    const edgeY = centerY + Math.sqrt(Math.max(0, radius * radius - edgeDx * edgeDx));
+    angleRight = Math.atan2(edgeY - centerY, edgeDx);
+    clippedRight = true;
+  }
+  const shape = new THREE.Shape();
+  shape.moveTo(xStart, yBottom);
+  shape.lineTo(left, yBottom);
+  const segments = 64;
+  for (let i = 0; i <= segments; i++) {
+    const angle = angleLeft + (angleRight - angleLeft) * i / segments;
+    shape.lineTo(centerX + Math.cos(angle) * radius, centerY + Math.sin(angle) * radius);
+  }
+  if (!clippedRight) shape.lineTo(xEnd, yBottom);
+  shape.lineTo(xEnd, yTop);
+  shape.lineTo(xStart, yTop);
+  shape.closePath();
+  const bevel = Math.min(0.008, thickness * 0.15);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.01, thickness - bevel * 2), bevelEnabled: true,
+    bevelThickness: bevel, bevelSize: bevel * 0.75, bevelSegments: 2, steps: 1,
+  });
+  const mesh = new THREE.Mesh(geometry, finish);
+  mesh.position.z = z + bevel;
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  return mesh;
+}
+
+function makeConnectedTub(THREE, panels, finish) {
+  const positions = [];
+  const indices = [];
+  for (const panel of panels) {
+    const geometry = new THREE.BoxGeometry(...panel.size);
+    const attribute = geometry.attributes.position;
+    const firstVertex = positions.length / 3;
+    for (let i = 0; i < attribute.count; i++) {
+      positions.push(attribute.getX(i) + panel.at[0], attribute.getY(i) + panel.at[1], attribute.getZ(i) + panel.at[2]);
+    }
+    const sourceIndices = geometry.index.array;
+    for (const index of sourceIndices) indices.push(firstVertex + index);
+    geometry.dispose();
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const tub = new THREE.Mesh(geometry, finish.body);
+  tub.castShadow = true;
+  tub.receiveShadow = true;
+  return tub;
+}
+
+export function createVehicleVisual(THREE, scene) {
+  const finish = {
+    frame: material(THREE, 0x101316, 0.82, 0.08), cage: material(THREE, 0x111416, 0.74, 0.12),
+    black: material(THREE, 0x111416, 0.88, 0.04), trim: material(THREE, 0x252a2e, 0.78, 0.08),
+    blue: material(THREE, 0x8d8a82, 0.86, 0.02), body: material(THREE, 0x8d8a82, 0.86, 0.02),
+    blueEdge: material(THREE, 0x55534e, 0.88, 0.03),
+    rubber: material(THREE, 0x171a1d, 0.98), dark: material(THREE, 0x191b1d, 0.98),
+    tread: material(THREE, 0x202428, 0.96), liner: material(THREE, 0x151719, 0.98),
+    archBlack: material(THREE, 0x020202, 1.0, 0.0),
+    rim: material(THREE, 0x51483b, 0.48, 0.76), hub: material(THREE, 0x655748, 0.46, 0.72),
+    bolt: material(THREE, 0x98836a, 0.42, 0.76), spring: material(THREE, 0x8d9699, 0.50, 0.72),
+    damper: material(THREE, 0x343d41, 0.55, 0.68), seat: material(THREE, 0x252a2e, 0.96, 0.01),
+    seatTrim: material(THREE, 0x3c4247, 0.94), lamp: material(THREE, 0xe4e1d6, 0.40, 0.10),
+    red: material(THREE, 0x7a4a3a, 0.78, 0.02),
+  };
+  finish.archBlack.side = THREE.DoubleSide;
+  const rover = new THREE.Group(), wheels = [];
+  scene.add(rover);
+  const addBeam = (parent, from, to, radius, mat) => beam(THREE, parent, from, to, radius, mat);
+  const wheelCenterY = VEHICLE_CONFIG.connectionY - VEHICLE_CONFIG.restLength + staticSuspensionSag();
+
+  // 4.60 m Scrambler body, 3.00 m wheelbase, 1.68 m track, 0.88 m tyres.
+  const bodyPanels = [
+    { size: [0.14, 0.64, 1.78], at: [0.43, -0.03, 0] },
+    { size: [1.76, 0.16, 1.78], at: [1.26, 0.12, 0] },
+    { size: [0.16, 0.56, 1.78], at: [2.13, -0.02, 0] },
+    { size: [0.14, 0.54, 1.78], at: [-0.66, -0.03, 0] },
+    { size: [1.42, 0.13, 1.55], at: [-1.43, -0.23, 0] },
+    { size: [0.12, 0.68, 1.80], at: [-2.18, -0.02, 0] },
+  ];
+  rover.add(makeConnectedTub(THREE, bodyPanels, finish));
+
+  // Tucked matte black ladder chassis and skid floor; nothing hangs below the
+  // wheel centres or protrudes past the body sides.
+  for (const side of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(4.10, 0.12, 0.10), finish.frame);
+    rail.position.set(-0.06, -0.43, side * 0.44); rail.castShadow = true; rover.add(rail);
+  }
+  const skidFloor = new THREE.Mesh(new THREE.BoxGeometry(3.40, 0.055, 1.02), finish.frame);
+  skidFloor.position.set(-0.18, -0.49, 0); skidFloor.castShadow = true; rover.add(skidFloor);
+  for (const x of [-1.78, -0.45, 0.88, 1.86]) {
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, 1.06), finish.frame);
+    cross.position.set(x, -0.47, 0); rover.add(cross);
+  }
+  // Thick rear chassis crossmember tying the two rear frame rails together
+  // into a closed rectangle.
+  const rearCrossmember = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 1.06), finish.black);
+  rearCrossmember.position.set(-2.02, -0.43, 0);
+  rearCrossmember.castShadow = true; rearCrossmember.receiveShadow = true; rover.add(rearCrossmember);
+
+  // Body sides with tight wheel openings that clear the full suspension bump envelope.
+  for (const side of [-1, 1]) {
+    const z = side > 0 ? 0.855 : -0.925;
+    rover.add(makeArchSidePanel(THREE, 1.50, wheelCenterY, WHEEL_GEOMETRY.bodyArchRadius, 0.44, 2.13, -0.46, 0.32, z, 0.07, finish.blue));
+    rover.add(makeArchSidePanel(THREE, -1.50, wheelCenterY, WHEEL_GEOMETRY.bodyArchRadius, -2.28, -0.66, -0.46, 0.32, z, 0.07, finish.blue));
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.99, 0.43, 0.055), finish.blue);
+    door.position.set(-0.10, -0.015, side * 0.921); door.castShadow = true; rover.add(door);
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.43, 0.018), finish.blueEdge);
+    seam.position.set(0.395, -0.015, side * 0.953); rover.add(seam);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.025), finish.black);
+    handle.position.set(-0.01, 0.16, side * 0.958); rover.add(handle);
+    for (const x of [-0.47, 0.31]) {
+      const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.035), finish.blueEdge);
+      hinge.position.set(x, -0.14, side * 0.959); rover.add(hinge);
+    }
+    const bedRail = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 0.075), finish.blueEdge);
+    bedRail.position.set(-1.43, 0.34, side * 0.89); rover.add(bedRail);
+    // Enclosed inner bedside wall: the bed is a solid tub, not a see-through
+    // cutout when viewed through the rear wheel opening.
+    const innerBed = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.49, 0.02), finish.blue);
+    innerBed.position.set(-1.38, 0.085, side * 0.605);
+    innerBed.castShadow = true; innerBed.receiveShadow = true; rover.add(innerBed);
+    const slider = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.10, 0.10), finish.black);
+    slider.position.set(-0.34, -0.34, side * 0.91); slider.castShadow = true; rover.add(slider);
+    const sideStep = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.045, 0.16), finish.frame);
+    sideStep.position.set(-0.30, -0.395, side * 1.00); sideStep.castShadow = true; rover.add(sideStep);
+    for (let s = 0; s < 7; s++) {
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.012, 0.13), finish.trim);
+      tread.position.set(-0.94 + s * 0.21, -0.369, side * 1.00); rover.add(tread);
+    }
+    for (const x of [-0.85, 0.16]) {
+      const support = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, 0.12), finish.frame);
+      support.position.set(x, -0.26, side * 0.89); rover.add(support);
+    }
+  }
+  for (const wheel of WHEEL_LAYOUT) {
+    const side = Math.sign(wheel.z);
+    const front = wheel.x > 0;
+    // Front flares start behind the tire's leading edge so the wheel opening
+    // gives clean approach clearance over crater rims and stones.
+    const flareStart = front ? Math.PI * 0.36 : Math.PI * 0.18;
+    const flareEnd = front ? Math.PI * 0.84 : Math.PI * 0.82;
+    if (front) {
+      // Full-depth front wheelhouse tunnel from the inner body side to the
+      // outer arch, sized to clear the full steering sweep.
+      rover.add(makeWheelWellLiner(THREE, wheel.x, wheelCenterY, side, finish,
+        flareStart, Math.PI, 0.46, 0.46));
+      // Vertical inner fender post: carries the front bodywork down to the
+      // chassis floor at the middle of the wheel opening without blocking
+      // the tire or suspension.
+      const fenderPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.71, 0.05), finish.damper);
+      fenderPost.position.set(wheel.x, -0.115, side * 0.435);
+      fenderPost.castShadow = true; fenderPost.receiveShadow = true;
+      rover.add(fenderPost);
+      // Diagonal braces tying the front fender/bumper area back into the
+      // chassis rails, so the front clip no longer appears to float.
+      addBeam(rover, new THREE.Vector3(2.02, -0.05, side * 0.86),
+        new THREE.Vector3(1.88, -0.42, side * 0.44), 0.034, finish.frame);
+      addBeam(rover, new THREE.Vector3(2.22, -0.22, side * 0.78),
+        new THREE.Vector3(1.95, -0.43, side * 0.44), 0.028, finish.frame);
+      addBeam(rover, new THREE.Vector3(2.02, -0.05, side * 0.86),
+        new THREE.Vector3(2.10, -0.28, side * 0.80), 0.026, finish.frame);
+      // Slanted body-coloured closeout panel covering the front lower corner
+      // between the fender and the front bumper/chassis.
+      const frontApron = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.30, 0.05), finish.blue);
+      frontApron.position.set(2.16, -0.18, side * 0.895);
+      frontApron.rotation.z = -0.35;
+      frontApron.castShadow = true; frontApron.receiveShadow = true;
+      rover.add(frontApron);
+      // Slanted belly panel visible from underneath/front, bridging the front
+      // crossmember/floor to the bumper area.
+      if (side > 0) {
+        const frontBelly = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.045, 1.0), finish.damper);
+        frontBelly.position.set(2.01, -0.375, 0);
+        frontBelly.rotation.z = 0.39;
+        frontBelly.castShadow = true; frontBelly.receiveShadow = true;
+        rover.add(frontBelly);
+      }
+    } else {
+      // Deep rear wheelhouse tub joins the inner bedside wall to the outer arch.
+      rover.add(makeWheelWellLiner(THREE, wheel.x, wheelCenterY, side, finish,
+        flareStart, Math.PI, 0.305, 0.615));
+    }
+  }
+
+  // Blue raised hood, center bulge, paired dark vents and black latches.
+  const bulge = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.085, 0.62), finish.blue);
+  bulge.position.set(1.32, 0.242, 0); bulge.castShadow = true; rover.add(bulge);
+  for (const z of [-0.24, 0.24]) {
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.018, 0.105), finish.black);
+    vent.position.set(1.55, 0.291, z); rover.add(vent);
+    for (let i = 0; i < 3; i++) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.012, 0.009), finish.trim);
+      slot.position.set(1.55, 0.303, z + (i - 1) * 0.025); rover.add(slot);
+    }
+  }
+  for (const side of [-1, 1]) {
+    const latch = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.12), finish.black);
+    latch.position.set(2.00, 0.207, side * 0.70); rover.add(latch);
+  }
+
+  // Open A-pillar frame and contoured sport bar falling into the bed.
+  for (const side of [-1, 1]) {
+    const z = side * 0.82;
+    addBeam(rover, new THREE.Vector3(0.78, 0.24, z), new THREE.Vector3(0.43, 0.88, z), 0.043, finish.cage);
+    addBeam(rover, new THREE.Vector3(-0.63, 0.20, z), new THREE.Vector3(-0.63, 0.72, z), 0.045, finish.cage);
+    addBeam(rover, new THREE.Vector3(-0.63, 0.72, z), new THREE.Vector3(-0.52, 0.88, z), 0.045, finish.cage);
+    addBeam(rover, new THREE.Vector3(0.43, 0.88, z), new THREE.Vector3(-0.52, 0.88, z), 0.038, finish.cage);
+    addBeam(rover, new THREE.Vector3(-0.52, 0.88, z), new THREE.Vector3(-1.03, 0.82, side * 0.80), 0.040, finish.cage);
+    addBeam(rover, new THREE.Vector3(-1.03, 0.82, side * 0.80), new THREE.Vector3(-1.62, 0.58, side * 0.77), 0.040, finish.cage);
+    addBeam(rover, new THREE.Vector3(-1.62, 0.58, side * 0.77), new THREE.Vector3(-2.07, 0.34, side * 0.75), 0.040, finish.cage);
+  }
+  addBeam(rover, new THREE.Vector3(0.43, 0.88, -0.82), new THREE.Vector3(0.43, 0.88, 0.82), 0.042, finish.cage);
+  addBeam(rover, new THREE.Vector3(-0.63, 0.88, -0.82), new THREE.Vector3(-0.63, 0.88, 0.82), 0.045, finish.cage);
+  addBeam(rover, new THREE.Vector3(-2.07, 0.34, -0.75), new THREE.Vector3(-2.07, 0.34, 0.75), 0.038, finish.cage);
+
+  // Seven-slot Jeep grille with round headlights in rectangular black housings.
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.43, 0.72), finish.black);
+  grille.position.set(2.235, 0.005, 0); rover.add(grille);
+  for (let i = 0; i < 7; i++) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.34, 0.030), finish.blue);
+    bar.position.set(2.265, 0.005, (i - 3) * 0.092); rover.add(bar);
+  }
+  for (const side of [-1, 1]) {
+    const z = side * 0.69;
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.40, 0.37), finish.black);
+    housing.position.set(2.225, 0.025, z); rover.add(housing);
+    const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.065, 24), finish.trim);
+    bezel.rotation.z = -Math.PI / 2; bezel.position.set(2.278, 0.055, z); rover.add(bezel);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.112, 0.070, 24), finish.lamp);
+    lamp.rotation.z = -Math.PI / 2; lamp.position.set(2.320, 0.055, z); rover.add(lamp);
+  }
+
+  // Compact steel bumper, bull bar, fog lamps and skid plate.
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 1.94), finish.black);
+  bumper.position.set(2.28, -0.13, 0); bumper.castShadow = true; rover.add(bumper);
+  for (const side of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.20, 0.18), finish.frame);
+    cap.position.set(2.30, -0.13, side * 0.83); rover.add(cap);
+    const fog = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.07, 16), finish.lamp);
+    fog.rotation.z = -Math.PI / 2; fog.position.set(2.36, -0.13, side * 0.83); rover.add(fog);
+    addBeam(rover, new THREE.Vector3(2.36, -0.10, side * 0.43), new THREE.Vector3(2.36, 0.06, side * 0.43), 0.022, finish.black);
+  }
+  addBeam(rover, new THREE.Vector3(2.36, 0.06, -0.43), new THREE.Vector3(2.36, 0.06, 0.43), 0.022, finish.black);
+  const skid = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.065, 1.22), finish.frame);
+  skid.position.set(1.98, -0.175, 0); skid.rotation.z = -0.06; rover.add(skid);
+  const winch = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.095, 0.34), finish.trim);
+  winch.position.set(2.365, -0.105, 0); rover.add(winch);
+  const fairlead = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.05, 0.19), finish.rim);
+  fairlead.position.set(2.397, -0.105, 0); rover.add(fairlead);
+  for (const side of [-1, 1]) {
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 12, Math.PI * 1.35), finish.red);
+    hook.rotation.x = Math.PI / 2; hook.position.set(2.36, -0.225, side * 0.55); rover.add(hook);
+  }
+
+  // Open bed, dark ribbed liner and clean tailgate; intentionally no spare tire.
+  const liner = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.035, 1.45), finish.trim);
+  liner.position.set(-1.42, -0.152, 0); rover.add(liner);
+  for (let i = 0; i < 6; i++) {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.015, 1.35), finish.black);
+    rib.position.set(-2.02 + i * 0.23, -0.128, 0); rover.add(rib);
+  }
+  const tailTrim = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.18, 1.18), finish.black);
+  tailTrim.position.set(-2.247, 0.02, 0); rover.add(tailTrim);
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.16, 1.92), finish.black);
+  rearBumper.position.set(-2.24, -0.32, 0); rover.add(rearBumper);
+  const hitch = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, 0.12), finish.frame);
+  hitch.position.set(-2.30, -0.38, 0); rover.add(hitch);
+  const hitchBall = new THREE.Mesh(new THREE.SphereGeometry(0.030, 12, 8), finish.rim);
+  hitchBall.position.set(-2.35, -0.38, 0); rover.add(hitchBall);
+
+  // Left-hand-drive cabin: left is negative Z when the vehicle faces +X.
+  for (const { z } of [{ role: 'driver', z: -0.34 }, { role: 'passenger', z: 0.34 }]) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.43), finish.seat);
+    base.position.set(-0.23, -0.35, z); base.castShadow = true; rover.add(base);
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.055, 0.39), finish.seatTrim);
+    cushion.position.set(-0.20, -0.255, z); rover.add(cushion);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.48, 0.43), finish.seat);
+    back.position.set(-0.52, -0.065, z); back.rotation.z = 0.15; back.castShadow = true; rover.add(back);
+    const backPad = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.40, 0.37), finish.seatTrim);
+    backPad.position.set(-0.42, -0.055, z); backPad.rotation.z = 0.15; rover.add(backPad);
+    const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.28), finish.seat);
+    headrest.position.set(-0.55, 0.235, z); rover.add(headrest);
+  }
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 1.48), finish.trim);
+  dash.position.set(0.47, 0.17, 0); rover.add(dash);
+  // Cluster grouped in front of the left-side driver.
+  for (const z of [-0.44, -0.23]) {
+    const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.018, 16), finish.black);
+    gauge.rotation.z = -Math.PI / 2; gauge.position.set(0.365, 0.19, z); rover.add(gauge);
+  }
+  const wheelMount = new THREE.Group();
+  wheelMount.position.set(0.20, 0.11, -0.34); wheelMount.rotation.y = Math.PI / 2; rover.add(wheelMount);
+  const steeringWheel = new THREE.Group(); wheelMount.add(steeringWheel);
+  steeringWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.009, 8, 32), finish.black));
+  addBeam(steeringWheel, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.16, 0), 0.009, finish.hub);
+  addBeam(steeringWheel, new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.14, -0.075, 0), 0.009, finish.hub);
+  addBeam(steeringWheel, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.14, -0.075, 0), 0.009, finish.hub);
+  steeringWheel.add(new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), finish.hub));
+  addBeam(rover, new THREE.Vector3(0.43, 0.18, -0.34), new THREE.Vector3(0.20, 0.11, -0.34), 0.022, finish.rim);
+
+  for (const wheel of WHEEL_LAYOUT) {
+    const group = new THREE.Group(); group.position.set(wheel.x, wheelCenterY, wheel.z);
+    rover.add(group); makeTire(THREE, addBeam, group, 1, finish);
+    wheels.push({ group, meta: wheel });
+  }
+
+  // Visible coilover, damper, shock mounts, hub carriers and wishbone links.
+  // Every link is rebuilt each frame from the kinematic hardpoints below.
+  const G = SUSPENSION_GEOMETRY;
+  const springPoints = [];
+  for (let i = 0; i <= 84; i++) {
+    const t = i / 84, angle = t * Math.PI * 2 * 10;
+    springPoints.push(new THREE.Vector3(
+      Math.cos(angle) * G.coilRadius, t - 0.5, Math.sin(angle) * G.coilRadius,
+    ));
+  }
+  const springGeometry = new THREE.TubeGeometry(
+    new THREE.CatmullRomCurve3(springPoints), 168, G.coilWireRadius, 6, false,
+  );
+  const unitCylinder = new THREE.CylinderGeometry(1, 1, 1, 8);
+  const makeLink = (mat, radius) => {
+    const mesh = new THREE.Mesh(unitCylinder, mat);
+    mesh.scale.set(radius, 1, radius);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    rover.add(mesh);
+    return mesh;
+  };
+  rover.userData.suspension = [];
+  for (const wheel of WHEEL_LAYOUT) {
+    const side = Math.sign(wheel.z);
+    const coil = new THREE.Mesh(springGeometry, finish.spring);
+    coil.castShadow = true; coil.receiveShadow = true; rover.add(coil);
+    const damperBody = makeLink(finish.damper, 0.030);
+    const damperRod = makeLink(finish.rim, 0.012);
+    const lowerArmFront = makeLink(finish.damper, 0.022);
+    const lowerArmRear = makeLink(finish.damper, 0.022);
+    const upperArm = makeLink(finish.damper, 0.020);
+    const upperArmRear = makeLink(finish.damper, 0.020);
+    const upright = makeLink(finish.trim, 0.038);
+    const hubSpindle = makeLink(finish.rim, 0.035);
+    const lowerBallJoint = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), finish.rim);
+    const upperBallJoint = new THREE.Mesh(new THREE.SphereGeometry(0.040, 14, 10), finish.trim);
+    const springSeatBottom = makeLink(finish.seat, 0.078);
+    const springSeatTop = makeLink(finish.seat, 0.078);
+    lowerBallJoint.castShadow = true; upperBallJoint.castShadow = true;
+    rover.add(lowerBallJoint, upperBallJoint);
+    const lowerMount = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), finish.rim);
+    lowerMount.castShadow = true; rover.add(lowerMount);
+    const upperMount = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.055, 0.085), finish.damper);
+    upperMount.position.set(
+      wheel.x + G.shockXOffset, WHEEL_REST_CENTER_Y + G.shockTop.y, side * G.shockTop.z,
+    );
+    upperMount.castShadow = true; rover.add(upperMount);
+    // Chassis subframe brackets, cross shafts and shock-tower braces physically
+    // connect every fixed pivot and coilover mount to the visible body/rails.
+    const restKin = suspensionKinematics(wheel, VEHICLE_CONFIG.restLength);
+    const lowerMounts = [restKin.lowerInnerFront, restKin.lowerInnerRear];
+    const upperMounts = [restKin.upperInnerFront, restKin.upperInnerRear];
+    for (const p of lowerMounts) {
+      addBeam(rover, new THREE.Vector3(p.x, -0.50, side * 0.42),
+        new THREE.Vector3(p.x, p.y, p.z), 0.038, finish.damper);
+    }
+    for (const p of upperMounts) {
+      addBeam(rover, new THREE.Vector3(p.x, -0.43, side * 0.42),
+        new THREE.Vector3(p.x, p.y, p.z), 0.032, finish.damper);
+    }
+    if (wheel.x > 0) {
+      // Front suspension subframe: a horizontal beam tucked into the floor
+      // with drop brackets to both lower-arm inner bushings, so the front
+      // wishbones visibly hang from the chassis.
+      if (side > 0) {
+        addBeam(rover, new THREE.Vector3(wheel.x - 0.02, -0.535, -0.55),
+          new THREE.Vector3(wheel.x - 0.02, -0.535, 0.55), 0.045, finish.damper);
+      }
+      for (const p of lowerMounts) {
+        addBeam(rover, new THREE.Vector3(p.x, -0.535, side * 0.46),
+          new THREE.Vector3(p.x, p.y, p.z), 0.032, finish.damper);
+      }
+    }
+    for (const p of [...lowerMounts, ...upperMounts]) {
+      const bushing = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 9), finish.rim);
+      bushing.position.set(p.x, p.y, p.z);
+      bushing.castShadow = true; rover.add(bushing);
+    }
+    addBeam(rover,
+      new THREE.Vector3(wheel.x + G.shockXOffset, -0.15, side * 0.89),
+      new THREE.Vector3(restKin.shockTop.x, restKin.shockTop.y, restKin.shockTop.z),
+      0.034, finish.frame);
+    addBeam(rover,
+      new THREE.Vector3(wheel.x + G.shockXOffset, -0.43, side * 0.45),
+      new THREE.Vector3(restKin.shockTop.x, restKin.shockTop.y, restKin.shockTop.z),
+      0.026, finish.frame);
+    rover.userData.suspension.push({
+      wheel, coil, damperBody, damperRod, lowerArmFront, lowerArmRear, upperArm, upperArmRear,
+      upright, hubSpindle, lowerMount,
+      lowerBallJoint, upperBallJoint,
+      springSeatBottom, springSeatTop,
+    });
+  }
+  rover.traverse(object => {
+    if (object.isMesh) { object.castShadow = true; object.receiveShadow = true; }
+  });
+  return { rover, wheels, steeringWheel };
+}
+
+export const VEHICLE_CONFIG = {
+  mass: 2000, gravity: 1.625, wheelRadius: 0.44, wheelInertia: 1.65,
+  maxCompressionRate: 12.0, suspensionFilterHz: 120, normalFilterHz: 10,
+  bumpStopTravelFraction: 0.75, bumpRate: 10000, bumpDamping: 80000,
+  bumpDampingHighSpeedStart: 3.0, bumpDampingHighSpeedEnd: 3.8,
+  maxWheelLoadFactor: 150.0,
+  rockReactionCap: 520, maxWheelAngularSpeed: 70,
+  connectionY: -0.06, restLength: 0.65,
+  springRate: 5800, springPreload: 400,
+  emDamper: {
+    motorConstant: 24, // N/A force constant and V/(m/s) back-EMF constant
+    gearRatio: 1.0,
+    resistance: 0.10, // ohm (higher low-speed damping, less springy rebound)
+    maxCurrentCompression: 110, // A compression chopper limit
+    maxCurrentRebound: 600, // A rebound chopper limit (energy recovery)
+    maxCurrentHighSpeed: 110, // same as low-speed chopper limit
+    highSpeedStart: 2.5, highSpeedEnd: 3.8, // m/s shaft speed ramp
+    regenEfficiency: 0.65,
+  },
+  antiRollFront: 6000, antiRollRear: 16000,
+  antiRollDampingFront: 800, antiRollDampingRear: 1400,
+  maxAngularSpeed: 3.0, angularDamping: 0.35,
+  // Peak lateral friction 2.20 (deep-tread off-road tire on compacted lunar
+  // regolith: tan(35 deg) base ~0.70 + aggressive tread interlock ~1.50);
+  // longitudinal friction remains 1.40 for the drive/brake force envelope.
+  // Peak grip occurs at 12% drive slip and 5.7 deg slip angle; Pacejka shape
+  // factor 1.5.
+  tireMu: 2.20, tireLongitudinalMu: 1.40,
+  longitudinalStiffness: 14000, lateralStiffness: 16000,
+  tirePeakSlipRatio: 0.12, tirePeakSlipAngle: 0.10, tireCurveShape: 1.5,
+  lateralRelaxationHz: 65, minSteerFraction: 0.01,
+  frontDriveShare: 0.40,
+  tractionControlThreshold: 0.12, tractionControlRange: 0.15,
+  tractionControlMin: 0.15,
+  hillAssistGain: 1.80, hillAssistMax: 0.55,
+  steeringTaperStart: 14, steeringTaperEnd: 28, steeringTaperAmount: 0.55,
+  pneumaticTrail: 0.075, casterTrail: 0.035,
+  steeringAssistStiffness: 2200, steeringAssistDamping: 45, steeringInertia: 0.22,
+  maxWheelTorque: 560, maxBrakeTorque: 800, maxSpeed: 28, maxSteerAngle: 0.68,
+};
+
+// Suspension presets. Earth mode scales spring, damping, bump-stop and
+// anti-roll rates for 1 g while keeping the same static ride height. The
+// electromagnetic damper resistance is chosen for roughly the same damping
+// ratio at the higher wheel rate.
+export const SUSPENSION_MODES = {
+  moon: {
+    springRate: 5800, springPreload: 400,
+    bumpRate: 10000, bumpDamping: 80000, bumpDampingHighSpeedStart: 3.0, bumpDampingHighSpeedEnd: 3.8,
+    antiRollFront: 6000, antiRollRear: 16000, antiRollDampingFront: 800, antiRollDampingRear: 1400,
+    emDamper: {
+      motorConstant: 24, gearRatio: 1, resistance: 0.10,
+      maxCurrentCompression: 110, maxCurrentRebound: 600, maxCurrentHighSpeed: 110,
+      highSpeedStart: 2.5, highSpeedEnd: 3.8, regenEfficiency: 0.65,
+    },
+  },
+  earth: {
+    springRate: 35000, springPreload: 2400,
+    bumpRate: 60000, bumpDamping: 480000, bumpDampingHighSpeedStart: 3.0, bumpDampingHighSpeedEnd: 3.8,
+    antiRollFront: 36000, antiRollRear: 96000, antiRollDampingFront: 4800, antiRollDampingRear: 8400,
+    emDamper: {
+      motorConstant: 24, gearRatio: 1, resistance: 0.045,
+      maxCurrentCompression: 660, maxCurrentRebound: 3600, maxCurrentHighSpeed: 660,
+      highSpeedStart: 2.5, highSpeedEnd: 3.8, regenEfficiency: 0.65,
+    },
+  },
+};
+
+export function setSuspensionMode(mode) {
+  const preset = SUSPENSION_MODES[mode] ?? SUSPENSION_MODES.moon;
+  VEHICLE_CONFIG.springRate = preset.springRate;
+  VEHICLE_CONFIG.springPreload = preset.springPreload;
+  VEHICLE_CONFIG.bumpRate = preset.bumpRate;
+  VEHICLE_CONFIG.bumpDamping = preset.bumpDamping;
+  VEHICLE_CONFIG.bumpDampingHighSpeedStart = preset.bumpDampingHighSpeedStart;
+  VEHICLE_CONFIG.bumpDampingHighSpeedEnd = preset.bumpDampingHighSpeedEnd;
+  VEHICLE_CONFIG.antiRollFront = preset.antiRollFront;
+  VEHICLE_CONFIG.antiRollRear = preset.antiRollRear;
+  VEHICLE_CONFIG.antiRollDampingFront = preset.antiRollDampingFront;
+  VEHICLE_CONFIG.antiRollDampingRear = preset.antiRollDampingRear;
+  VEHICLE_CONFIG.emDamper = { ...preset.emDamper };
+  return preset;
+}
+
+// Recompute the existing vehicle's coilover setup after a mode change without
+// rebuilding the terrain or touching any physics equations.
+export function refreshSuspensionSetup(vehicle) {
+  for (const wheel of vehicle.wheels) {
+    const limits = suspensionTravelLimits(wheel.meta);
+    const rest = limits.rest;
+    const rate = VEHICLE_CONFIG.springRate / (rest.motionRatio * rest.coilAxis.y);
+    const preloadCompression = VEHICLE_CONFIG.springPreload / (rate * rest.coilAxis.y);
+    wheel.coil.rate = rate;
+    wheel.coil.freeLength = rest.coilLength + preloadCompression;
+    wheel.coil.preloadCompression = preloadCompression;
+    wheel.suspensionLength = VEHICLE_CONFIG.restLength - staticSuspensionSag();
+    wheel.bumpLengthLimit = limits.bumpLengthLimit;
+    wheel.droopLengthLimit = limits.droopLengthLimit;
+    wheel.maxCompressionTravel = limits.maxCompressionTravel;
+    wheel.maxDroopTravel = limits.maxDroopTravel;
+    wheel.shockMinLength = limits.shockMinLength;
+    wheel.shockMaxLength = limits.shockMaxLength;
+  }
+}
+
+export const WHEEL_REST_CENTER_Y = VEHICLE_CONFIG.connectionY - VEHICLE_CONFIG.restLength;
+
+export function staticSuspensionSag() {
+  const staticLoad = VEHICLE_CONFIG.mass * VEHICLE_CONFIG.gravity / 4;
+  return Math.max(0, staticLoad - VEHICLE_CONFIG.springPreload) / VEHICLE_CONFIG.springRate;
+}
+
+const activeSuspensionModel = createSuspensionModel('doubleWishbone', VEHICLE_CONFIG);
+
+// The selected suspension model solves its control arms, upright, camber
+// curve, motion ratio and coilover geometry for a vertical travel. Returns
+// chassis-local coordinates (the same frame as WHEEL_LAYOUT).
+export function suspensionKinematics(meta, suspensionLength) {
+  let result;
+  if (meta.z < 0) {
+    const mirrored = activeSuspensionModel.kinematics(
+      { ...meta, z: -meta.z }, suspensionLength, WHEEL_REST_CENTER_Y,
+    );
+    const flip = p => (p ? { ...p, z: -p.z } : p);
+    result = {
+      ...mirrored,
+      camber: -mirrored.camber,
+      theta: -mirrored.theta,
+      hub: flip(mirrored.hub),
+      lowerPivot: flip(mirrored.lowerPivot),
+      lowerBallJoint: flip(mirrored.lowerBallJoint),
+      upperPivot: flip(mirrored.upperPivot),
+      upperBallJoint: flip(mirrored.upperBallJoint),
+      lowerInnerFront: flip(mirrored.lowerInnerFront),
+      lowerInnerRear: flip(mirrored.lowerInnerRear),
+      upperInnerFront: flip(mirrored.upperInnerFront),
+      upperInnerRear: flip(mirrored.upperInnerRear),
+      tieRodInner: flip(mirrored.tieRodInner),
+      tieRodOuter: flip(mirrored.tieRodOuter),
+      shockTop: flip(mirrored.shockTop),
+      shockBottom: flip(mirrored.shockBottom),
+      coilAxis: { ...mirrored.coilAxis, z: -mirrored.coilAxis.z },
+      trackChange: -mirrored.trackChange,
+      instantCenter: flip(mirrored.instantCenter),
+    };
+  } else {
+    result = activeSuspensionModel.kinematics(meta, suspensionLength, WHEEL_REST_CENTER_Y);
+  }
+  // Front wheels are constrained to vertical travel only: remove the small
+  // track scrub from the wishbone arc so the wheel never translates fore/aft
+  // or sideways relative to the chassis while steering or compressing.
+  if (meta.x > 0) {
+    const dz = meta.z - result.hub.z;
+    if (Math.abs(dz) > 1e-9) {
+      result.hub.z = meta.z;
+      result.lowerBallJoint.z += dz;
+      result.upperBallJoint.z += dz;
+      result.shockBottom.z += dz;
+      if (result.tieRodOuter) result.tieRodOuter.z += dz;
+      result.trackChange = 0;
+      const dx = result.shockTop.x - result.shockBottom.x;
+      const dy = result.shockTop.y - result.shockBottom.y;
+      const dzAxis = result.shockTop.z - result.shockBottom.z;
+      const length = Math.hypot(dx, dy, dzAxis);
+      result.coilLength = length;
+      result.coilAxis = { x: dx / length, y: dy / length, z: dzAxis / length };
+    }
+  }
+  return result;
+}
+
+export function getSuspensionModel(type = 'doubleWishbone') {
+  return createSuspensionModel(type, VEHICLE_CONFIG);
+}
+
+function suspensionLengthForCoilLength(meta, targetCoilLength) {
+  const solveMeta = meta.z < 0 ? { ...meta, z: -meta.z } : meta;
+  let low = VEHICLE_CONFIG.restLength - 0.45;
+  let high = VEHICLE_CONFIG.restLength + 0.30;
+  for (let i = 0; i < 42; i++) {
+    const mid = (low + high) * 0.5;
+    const coilLength = activeSuspensionModel.kinematics(solveMeta, mid, WHEEL_REST_CENTER_Y).coilLength;
+    if (coilLength > targetCoilLength) high = mid; else low = mid;
+  }
+  return (low + high) * 0.5;
+}
+
+// Travel limits come from the physical shock stroke: the coilover can extend
+// to its fully-open length and compress to its bump-stop length. Mapping those
+// coil lengths back through the wishbone kinematics gives the actual hub travel
+// limits; there is no separate hardcoded droop or compression clamp.
+export function suspensionTravelLimits(meta) {
+  const G = SUSPENSION_GEOMETRY;
+  const solveMeta = meta.z < 0 ? { ...meta, z: -meta.z } : meta;
+  const rest = activeSuspensionModel.kinematics(solveMeta, VEHICLE_CONFIG.restLength, WHEEL_REST_CENTER_Y);
+  const shockMinLength = rest.coilLength - G.shockStroke.compression;
+  const shockMaxLength = rest.coilLength + G.shockStroke.extension;
+  const bumpLengthLimit = suspensionLengthForCoilLength(meta, shockMinLength);
+  const droopLengthLimit = suspensionLengthForCoilLength(meta, shockMaxLength);
+  return {
+    rest,
+    shockMinLength, shockMaxLength,
+    bumpLengthLimit, droopLengthLimit,
+    maxCompressionTravel: VEHICLE_CONFIG.restLength - bumpLengthLimit,
+    maxDroopTravel: droopLengthLimit - VEHICLE_CONFIG.restLength,
+  };
+}
+
+function restCoilState(meta) {
+  return suspensionKinematics(meta, VEHICLE_CONFIG.restLength);
+}
+
+export function vehicleSpawnHeight(heightAt, x, z) {
+  let high = heightAt(x, z);
+  for (const wheel of WHEEL_LAYOUT) high = Math.max(high, heightAt(x + wheel.x, z + wheel.z));
+  // Keep the sealed floor clear of crater rims at spawn; the spring height is
+  // still set by wheel contact geometry, not by a stability correction.
+  let bodyHigh = high;
+  for (let dx = -2.0; dx <= 2.01; dx += 0.5) for (let dz = -0.85; dz <= 0.86; dz += 0.35)
+    bodyHigh = Math.max(bodyHigh, heightAt(x + dx, z + dz));
+  const wheelClearance = high + VEHICLE_CONFIG.restLength + VEHICLE_CONFIG.wheelRadius
+    - VEHICLE_CONFIG.connectionY - staticSuspensionSag();
+  return Math.max(wheelClearance, bodyHigh + 0.52);
+}
+
+export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
+  const chassis = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic().setTranslation(0, startY, 0)
+      .setLinearDamping(0.035).setAngularDamping(VEHICLE_CONFIG.angularDamping).setCanSleep(false),
+  );
+  // The rounded structural tub matches the visible body envelope: its bottom
+  // is the body sill/floor, not a hidden box hanging below the skid plate.
+  const { tub, parts: bodyParts } = BODY_COLLIDER_LAYOUT;
+  const tubHalf = tub.half, tubRound = tub.round;
+  const chassisCollider = world.createCollider(
+    RAPIER.ColliderDesc.roundCuboid(
+      tubHalf[0] - tubRound, tubHalf[1] - tubRound, tubHalf[2] - tubRound, tubRound,
+    )
+      .setTranslation(...tub.at)
+      .setDensity(1)
+      .setFriction(0.12).setRestitution(0)
+      .setCollisionGroups(COLLISION_GROUPS.chassisClearanceGroups)
+      .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), chassis,
+  );
+  // Rounded-box volume is smaller than its bounding box. The visible tub
+  // carries 24% of the mass; a low internal chassis/drivetrain mass block
+  // (non-colliding, collision groups 0) lowers the CG to a realistic height
+  // and restores front axle load under acceleration.
+  const roundedMassAtUnitDensity = chassisCollider.mass();
+  const bodyShellMass = VEHICLE_CONFIG.mass * 0.24;
+  if (roundedMassAtUnitDensity > 0) {
+    chassisCollider.setDensity(bodyShellMass / roundedMassAtUnitDensity);
+  }
+  const lowMass = VEHICLE_CONFIG.mass - bodyShellMass;
+  const lowHalf = [1.35, 0.07, 0.62];
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(...lowHalf)
+      .setTranslation(0.02, -0.55, 0)
+      .setDensity(lowMass / (lowHalf[0] * 2 * lowHalf[1] * 2 * lowHalf[2] * 2))
+      .setCollisionGroups(0), chassis,
+  );
+  const contactMaterial = (shape) => shape.setDensity(0).setFriction(0.14).setRestitution(0)
+    .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+  // Supplemental zero-density colliders are aligned to the visible panels,
+  // bumpers, skid plate and floor. Rounded edges chamfer the lower corners and
+  // low friction lets scrapes slide instead of catching.
+  for (const part of bodyParts) {
+    const core = part.half.map(v => Math.max(0.005, v - part.round));
+    const shape = RAPIER.ColliderDesc.roundCuboid(core[0], core[1], core[2], part.round)
+      .setTranslation(...part.at);
+    if (part.rotZ) {
+      shape.setRotation({ x: 0, y: 0, z: Math.sin(part.rotZ * 0.5), w: Math.cos(part.rotZ * 0.5) });
+    }
+    world.createCollider(contactMaterial(shape), chassis);
+  }
+  const addCapsuleBetween = (a, b, radius, groups) => {
+    const delta = { x: b[0] - a[0], y: b[1] - a[1], z: b[2] - a[2] };
+    const length = Math.hypot(delta.x, delta.y, delta.z);
+    const vx = delta.z, vz = -delta.x, crossLength = Math.hypot(vx, vz);
+    const dot = delta.y / length;
+    const q = crossLength > 1e-8
+      ? { x: vx / crossLength * Math.sqrt((1 - dot) * 0.5), y: 0,
+          z: vz / crossLength * Math.sqrt((1 - dot) * 0.5), w: Math.sqrt((1 + dot) * 0.5) }
+      : { x: 0, y: 0, z: 0, w: 1 };
+    const shape = RAPIER.ColliderDesc.capsule(Math.max(0.001, length * 0.5 - radius), radius)
+      .setTranslation((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
+      .setRotation(q);
+    if (groups !== undefined) shape.setCollisionGroups(groups);
+    world.createCollider(contactMaterial(shape), chassis);
+  };
+  // Fender flares were removed, so no separate flare collision arcs remain.
+  // Capsule colliders follow the open roll-cage tubes; these only contact
+  // obstacles during a roll or a high body strike.
+  const cageBeams = [];
+  for (const side of [-1, 1]) {
+    const z = side * 0.82;
+    cageBeams.push([[0.78, 0.24, z], [0.43, 0.88, z], 0.052]);
+    cageBeams.push([[-0.63, 0.20, z], [-0.63, 0.88, z], 0.052]);
+    cageBeams.push([[0.43, 0.88, z], [-0.52, 0.88, z], 0.047]);
+    cageBeams.push([[-0.52, 0.88, z], [-1.03, 0.82, side * 0.80], 0.048]);
+    cageBeams.push([[-1.03, 0.82, side * 0.80], [-1.62, 0.58, side * 0.77], 0.048]);
+    cageBeams.push([[-1.62, 0.58, side * 0.77], [-2.07, 0.34, side * 0.75], 0.048]);
+  }
+  cageBeams.push([[0.43, 0.88, -0.82], [0.43, 0.88, 0.82], 0.050]);
+  cageBeams.push([[-0.63, 0.88, -0.82], [-0.63, 0.88, 0.82], 0.052]);
+  cageBeams.push([[-2.07, 0.34, -0.75], [-2.07, 0.34, 0.75], 0.046]);
+  for (const [a, b, radius] of cageBeams) addCapsuleBetween(a, b, radius);
+  const wheels = WHEEL_LAYOUT.map(meta => {
+    const limits = suspensionTravelLimits(meta);
+    const rest = limits.rest;
+    const rate = VEHICLE_CONFIG.springRate / (rest.motionRatio * rest.coilAxis.y);
+    // Real coilover preload: the free length is set longer by the preload
+    // deflection, lifting the static ride height without changing spring rate.
+    const preloadCompression = VEHICLE_CONFIG.springPreload / (rate * rest.coilAxis.y);
+    return {
+      meta, angularVelocity: 0, rotation: 0, steerAngle: 0, contactPoint: null, contactNormal: null,
+      suspensionLength: VEHICLE_CONFIG.restLength - staticSuspensionSag(),
+      normalLoad: 0, filteredNormal: { x: 0, y: 1, z: 0 },
+      initializedContact: false, dustSlip: 0, lateralSlip: 0, slipAngle: 0, slipRatio: 0,
+      lateralForce: 0, longitudinalForce: 0, prevNormalLoad: 0,
+      bumpLengthLimit: limits.bumpLengthLimit, droopLengthLimit: limits.droopLengthLimit,
+      maxCompressionTravel: limits.maxCompressionTravel, maxDroopTravel: limits.maxDroopTravel,
+      shockMinLength: limits.shockMinLength, shockMaxLength: limits.shockMaxLength,
+      coil: { restLength: rest.coilLength, freeLength: rest.coilLength + preloadCompression,
+        preloadCompression, motionRatio: rest.motionRatio, rate },
+    };
+  });
+  return { chassis, vehicle: {
+    chassisCollider, captureTrace: false, lastTrace: [], wheels, antiRollScale: 1,
+    emDamperEnergy: { absorbed: 0, regenerated: 0, copperLoss: 0, dissipated: 0 },
+    steering: { angle: 0, rate: 0, satTorque: 0, kickback: 0, resistance: 0, targetAngle: 0 },
+  } };
+}
+
+function v3(v) { return { x: v.x, y: v.y, z: v.z }; }
+function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+function smoothstep(lo, hi, x) {
+  const t = clamp((x - lo) / (hi - lo), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, controls, dt, steerInput) {
+  if (!Number.isFinite(dt) || dt <= 0 || dt > 1 / 30) return;
+  // Rapier forces are persistent until explicitly cleared. The chassis is
+  // reset below; clear every other dynamic body (stones, loose debris) here so
+  // a single tire reaction can never accumulate frame after frame.
+  world.forEachRigidBody(body => {
+    if (body !== chassis && body.isDynamic()) {
+      body.resetForces(true);
+      body.resetTorques(true);
+    }
+  });
+  // Rapier keeps applied force and torque in separate accumulators. Clear both
+  // at every fixed step before assembling this frame's suspension and tyre forces.
+  chassis.resetForces(true);
+  chassis.resetTorques(true);
+  const trace = vehicle.captureTrace ? [] : null;
+  const rotation = chassis.rotation();
+  const bodyQ = new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(bodyQ);
+  const down = up.clone().negate();
+  const forwardAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyQ);
+  const chassisLinear = chassis.linvel();
+  const travelSign = Math.sign(forwardAxis.dot(chassisLinear)) || 1;
+  const chassisSpeed = Math.hypot(chassisLinear.x, chassisLinear.y, chassisLinear.z);
+  // Keep full steering available through normal and medium-high speeds. The
+  // only steering-lock taper is a gentle aerodynamic/high-speed stabilizer
+  // beginning around 86 km/h and saturating near 105 km/h.
+  const steeringScale = 1 - VEHICLE_CONFIG.steeringTaperAmount
+    * smoothstep(VEHICLE_CONFIG.steeringTaperStart, VEHICLE_CONFIG.steeringTaperEnd, chassisSpeed);
+  if (!vehicle.steering) {
+    vehicle.steering = { angle: 0, rate: 0, satTorque: 0, kickback: 0, resistance: 0 };
+  }
+  const steering = vehicle.steering;
+  const targetSteerAngle = steerInput * VEHICLE_CONFIG.maxSteerAngle * steeringScale;
+  // Physical self-aligning torque from the front tire lateral forces and the
+  // pneumatic + caster trail lever arm, plus small rock/tilt kickback.
+  let satTorque = 0, kickSum = 0;
+  for (const wheel of vehicle.wheels) {
+    const isFront = wheel.meta.index === 0 || wheel.meta.index === 2;
+    if (!isFront) continue;
+    satTorque += travelSign * -(wheel.lateralForce ?? 0)
+      * (VEHICLE_CONFIG.pneumaticTrail + VEHICLE_CONFIG.casterTrail);
+    const normal = wheel.contactNormal;
+    const slopeKick = (normal?.z ?? 0) * 140;
+    const loadKick = clamp(
+      (wheel.normalLoad - (wheel.prevNormalLoad ?? wheel.normalLoad)) * 0.03, -18, 18,
+    );
+    kickSum += slopeKick + loadKick;
+    wheel.prevNormalLoad = wheel.normalLoad;
+  }
+  const kickTorque = clamp(kickSum, -12, 12);
+  const driverTorque = VEHICLE_CONFIG.steeringAssistStiffness * (targetSteerAngle - steering.angle)
+    - VEHICLE_CONFIG.steeringAssistDamping * steering.rate;
+  steering.rate += ((driverTorque + satTorque + kickTorque) / VEHICLE_CONFIG.steeringInertia) * dt;
+  steering.angle += steering.rate * dt;
+  if (steering.angle > VEHICLE_CONFIG.maxSteerAngle) {
+    steering.angle = VEHICLE_CONFIG.maxSteerAngle;
+    if (steering.rate > 0) steering.rate = 0;
+  } else if (steering.angle < -VEHICLE_CONFIG.maxSteerAngle) {
+    steering.angle = -VEHICLE_CONFIG.maxSteerAngle;
+    if (steering.rate < 0) steering.rate = 0;
+  }
+  steering.satTorque = satTorque;
+  steering.kickback = kickTorque;
+  steering.resistance = Math.abs(satTorque);
+  steering.targetAngle = targetSteerAngle;
+  const staticWheelLoad = VEHICLE_CONFIG.mass * VEHICLE_CONFIG.gravity / 4;
+  const suspensionStates = [];
+  for (const wheel of vehicle.wheels) {
+    const { x, z, index } = wheel.meta;
+    const front = index === 0 || index === 2;
+    wheel.steerAngle = front ? steering.angle : 0;
+    const preKinematics = suspensionKinematics(wheel.meta, wheel.suspensionLength);
+    const hardpoint = new THREE.Vector3(x, VEHICLE_CONFIG.connectionY, preKinematics.hub.z).applyQuaternion(bodyQ)
+      .add(new THREE.Vector3(chassis.translation().x, chassis.translation().y, chassis.translation().z));
+    const steerQ = new THREE.Quaternion().setFromAxisAngle(up, wheel.steerAngle);
+    const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyQ).applyQuaternion(steerQ).normalize();
+    const side = new THREE.Vector3(0, 0, 1).applyQuaternion(bodyQ).applyQuaternion(steerQ).normalize();
+
+    // Nine short suspension rays approximate a rounded tyre footprint. Their
+    // mean contact height and normal suppress rock-edge spikes and let small
+    // stones act like gentle rollers without an invisible support force.
+    const offsets = [
+      [0, 0], [0, 0.17], [0, -0.17], [0.20, 0], [-0.20, 0],
+      [0.09, 0.17], [0.09, -0.17], [-0.09, 0.17], [-0.09, -0.17],
+      [0.20, 0.14], [0.20, -0.14], [-0.20, 0.14], [-0.20, -0.14],
+    ];
+    const hits = [];
+    const maxRay = wheel.droopLengthLimit + VEHICLE_CONFIG.wheelRadius + 0.02;
+    for (const [along, across] of offsets) {
+      const origin = hardpoint.clone().addScaledVector(forward, along).addScaledVector(side, across);
+      const ray = new RAPIER.Ray(v3(origin), v3(down));
+      // Include loose dynamic stones in wheel contact rays, but explicitly
+      // exclude this vehicle's compound body so its own panels cannot self-hit.
+      const hit = world.castRayAndGetNormal(ray, maxRay, true,
+        RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, chassis);
+      if (!hit || !Number.isFinite(hit.timeOfImpact) || hit.timeOfImpact < 0 || hit.timeOfImpact > maxRay
+        || !Number.isFinite(hit.normal.y) || hit.normal.y < 0.18) continue;
+      hits.push({ toi: hit.timeOfImpact, point: origin.clone().addScaledVector(down, hit.timeOfImpact),
+        normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z), body: hit.collider.parent() });
+    }
+    if (!hits.length) {
+      wheel.normalLoad = 0; wheel.dustSlip = 0; wheel.initializedContact = false;
+      wheel.lateralForce = 0; wheel.longitudinalForce = 0;
+      wheel.contactPoint = null; wheel.contactNormal = null;
+      wheel.suspensionLength = Math.min(
+        wheel.droopLengthLimit,
+        wheel.suspensionLength + VEHICLE_CONFIG.maxCompressionRate * dt,
+      );
+      wheel.initializedContact = false; wheel.dustSlip = 0;
+      const airborneVelocity = chassis.velocityAtPoint(v3(hardpoint));
+      const airborneCompressionVelocity = -new THREE.Vector3(
+        airborneVelocity.x, airborneVelocity.y, airborneVelocity.z,
+      ).dot(up);
+      // No ground contact means no tractive reaction: do not let the wheel
+      // free-spin from throttle alone while airborne.
+      const motor = 0;
+      const brake = controls.brake ? VEHICLE_CONFIG.maxBrakeTorque * 0.75 : 0;
+      const nextOmega = wheel.angularVelocity + (motor - Math.sign(wheel.angularVelocity || controls.throttle) * brake) / VEHICLE_CONFIG.wheelInertia * dt;
+      wheel.angularVelocity = controls.brake && wheel.angularVelocity * nextOmega < 0 ? 0 : nextOmega;
+      wheel.rotation += wheel.angularVelocity * dt;
+      suspensionStates[index] = {
+        compression: VEHICLE_CONFIG.restLength - wheel.suspensionLength,
+        compressionVelocity: airborneCompressionVelocity, hardpoint, contact: false,
+      };
+      if (trace) trace.push({ index, rays: 0, rayNormals: [], suspensionLength: wheel.suspensionLength, compression: VEHICLE_CONFIG.restLength - wheel.suspensionLength, springForce: 0, damperForce: 0, normalForce: 0, suspensionAxis: v3(up), suspensionForce: { x: 0, y: 0, z: 0 }, tireForce: { x: 0, y: 0, z: 0 }, motorTorque: motor, brakeTorque: brake });
+      continue;
+    }
+
+    const point = new THREE.Vector3();
+    const rawNormal = new THREE.Vector3();
+    let distance = 0;
+    for (const hit of hits) { point.add(hit.point); rawNormal.add(hit.normal); distance += hit.toi; }
+    point.multiplyScalar(1 / hits.length); rawNormal.normalize(); distance /= hits.length;
+    // Suspension distance is measured only along the chassis-local vertical ray.
+    // Surface normals are filtered separately and only shape tire traction.
+    const rawLength = clamp(distance - VEHICLE_CONFIG.wheelRadius,
+      wheel.bumpLengthLimit, wheel.droopLengthLimit);
+    const previousLength = wheel.suspensionLength;
+    // The ray contact solves the suspension length; the rate limiter and
+    // short contact filter keep rock-edge ray discontinuities from becoming
+    // instantaneous spring impulses.
+    const maxCompressionStep = VEHICLE_CONFIG.maxCompressionRate * dt;
+    const limitedLength = clamp(rawLength,
+      previousLength - maxCompressionStep, previousLength + maxCompressionStep);
+    const length = previousLength + (limitedLength - previousLength)
+      * (1 - Math.exp(-dt * VEHICLE_CONFIG.suspensionFilterHz));
+    const compression = VEHICLE_CONFIG.restLength - length;
+    const pointVelocity = chassis.velocityAtPoint(v3(hardpoint));
+    // Damping uses the actual rate of the filtered suspension state, so front
+    // and rear pitch motion cancels vertically instead of pumping the chassis
+    // upward through damper asymmetry.
+    const compressionVelocity = (previousLength - length) / dt;
+    // Solve the coilover from its actual upper and lower hardpoints: the lower
+    // mount is on the hub carrier, so its distance to the chassis shock tower
+    // changes with the suspension arc rather than with a fake linear slider.
+    const kinematics = suspensionKinematics(wheel.meta, length);
+    const coilCompression = wheel.coil.freeLength - kinematics.coilLength;
+    const coilForce = wheel.coil.rate * coilCompression;
+    const coilVertical = coilForce * kinematics.coilAxis.y;
+    const forcePoint = new THREE.Vector3(x, VEHICLE_CONFIG.connectionY, kinematics.hub.z)
+      .applyQuaternion(bodyQ).add(new THREE.Vector3(
+        chassis.translation().x, chassis.translation().y, chassis.translation().z,
+      ));
+    const previousNormal = new THREE.Vector3(wheel.filteredNormal.x, wheel.filteredNormal.y, wheel.filteredNormal.z);
+    previousNormal.lerp(rawNormal, 1 - Math.exp(-dt * VEHICLE_CONFIG.normalFilterHz));
+    if (previousNormal.lengthSq() < 1e-6) previousNormal.copy(rawNormal); else previousNormal.normalize();
+    wheel.filteredNormal = v3(previousNormal);
+    const normal = previousNormal.clone();
+    // The coil's free length was set at assembly from the static corner load,
+    // so its preload is real spring compression rather than an extra force.
+    const baseSpring = coilVertical;
+    const bumpStartTravel = wheel.maxCompressionTravel * VEHICLE_CONFIG.bumpStopTravelFraction;
+    const bumpFraction = clamp(
+      (compression - bumpStartTravel) / Math.max(1e-6, wheel.maxCompressionTravel - bumpStartTravel), 0, 1,
+    );
+    const bumpSpring = VEHICLE_CONFIG.bumpRate * bumpFraction * bumpFraction;
+    const bumpDampBlend = smoothstep(
+      VEHICLE_CONFIG.bumpDampingHighSpeedStart,
+      VEHICLE_CONFIG.bumpDampingHighSpeedEnd,
+      Math.abs(compressionVelocity),
+    );
+    const bumpDampRaw = VEHICLE_CONFIG.bumpDamping * bumpDampBlend
+      * bumpFraction * compressionVelocity;
+    // Elastomer bump-stop hysteresis: rebound damping can cancel at most 92%
+    // of the stored bump-spring force, so it dissipates energy without
+    // generating an unphysical downward pull on the chassis.
+    const bumpDamp = bumpDampRaw >= 0 ? bumpDampRaw : Math.max(bumpDampRaw, -bumpSpring * 0.92);
+    const bumpStop = bumpSpring + bumpDamp;
+    const loadLimit = staticWheelLoad * VEHICLE_CONFIG.maxWheelLoadFactor;
+    const springForce = clamp(baseSpring + bumpStop, -staticWheelLoad * 0.5, loadLimit);
+    // Electromagnetic shocker: the shaft drives a generator, back-EMF = k*v,
+    // current = EMF/R limited by the electronic chopper/current limit, and the
+    // resulting damping force is F = k*I along the real shock axis.
+    const em = VEHICLE_CONFIG.emDamper;
+    const forceConstant = em.motorConstant * (em.gearRatio ?? 1);
+    const backEmf = forceConstant * compressionVelocity;
+    const availableCurrent = backEmf / Math.max(1e-6, em.resistance);
+    const highSpeedBlend = smoothstep(
+      em.highSpeedStart, em.highSpeedEnd, Math.abs(compressionVelocity),
+    );
+    const compressionLimit = em.maxCurrentCompression
+      + (em.maxCurrentHighSpeed - em.maxCurrentCompression) * highSpeedBlend;
+    const currentLimit = compressionVelocity >= 0
+      ? compressionLimit : em.maxCurrentRebound;
+    const emCurrent = clamp(availableCurrent, -currentLimit, currentLimit);
+    const emForceAlongAxis = forceConstant * emCurrent; // opposes compression, lifts chassis
+    const damperForce = emForceAlongAxis * kinematics.coilAxis.y;
+    const shaftSpeed = Math.abs(compressionVelocity);
+    const absorbedPower = Math.abs(emForceAlongAxis * compressionVelocity);
+    const copperPower = emCurrent * emCurrent * em.resistance;
+    const generatedPower = shaftSpeed > 0 ? absorbedPower : 0;
+    const regeneratedPower = Math.max(0, generatedPower - copperPower) * em.regenEfficiency;
+    vehicle.emDamperEnergy.absorbed += absorbedPower * dt;
+    vehicle.emDamperEnergy.copperLoss += copperPower * dt;
+    vehicle.emDamperEnergy.regenerated += regeneratedPower * dt;
+    vehicle.emDamperEnergy.dissipated += Math.max(0, absorbedPower - regeneratedPower) * dt;
+    const signedSuspensionForce = clamp(springForce + damperForce, -loadLimit, loadLimit);
+    const normalForce = clamp(signedSuspensionForce, 0, loadLimit);
+    wheel.suspensionLength = length; wheel.normalLoad = normalForce;
+    wheel.contactPoint = v3(point); wheel.contactNormal = v3(normal); wheel.initializedContact = true;
+    suspensionStates[index] = { compression, compressionVelocity, hardpoint: forcePoint, contact: normalForce > 0 };
+    // The spring/damper can push only along chassis up. Never project it onto terrain normals.
+    if (Math.abs(signedSuspensionForce) > 1e-6) {
+      chassis.addForceAtPoint(v3(up.clone().multiplyScalar(signedSuspensionForce)), v3(forcePoint), true);
+    }
+
+    const velocity = new THREE.Vector3(pointVelocity.x, pointVelocity.y, pointVelocity.z);
+    // Extra motor torque only while climbing: grade resistance is
+    // m*g*sin(slope) = m*g*(forward dot surface normal). Flat-ground
+    // acceleration and top speed are therefore left unchanged.
+    const grade = Math.max(0, -forward.dot(normal));
+    const hillBoost = clamp(grade * VEHICLE_CONFIG.hillAssistGain, 0, VEHICLE_CONFIG.hillAssistMax);
+    const tractionForward = forward.clone().addScaledVector(normal, -forward.dot(normal)).normalize();
+    const tractionSide = normal.clone().cross(tractionForward).normalize();
+    const vLong = velocity.dot(tractionForward), vSide = velocity.dot(tractionSide);
+    // Balanced 40/60 AWD split. Full torque is held to ~80 km/h, then tapers
+    // toward top speed. Traction control trims torque when the measured slip
+    // ratio runs past the tire's peak.
+    const speedRatio = clamp(chassisSpeed / VEHICLE_CONFIG.maxSpeed, 0, 1);
+    const torqueFalloff = clamp((1 - speedRatio) / 0.20, 0.12, 1);
+    const driveShare = front
+      ? VEHICLE_CONFIG.frontDriveShare
+      : 1 - VEHICLE_CONFIG.frontDriveShare;
+    let torqueDemand = controls.throttle * VEHICLE_CONFIG.maxWheelTorque * 2
+      * driveShare * torqueFalloff * (1 + hillBoost);
+    const priorSlip = Math.abs(wheel.slipRatio ?? 0);
+    if (controls.throttle > 0.02 && priorSlip > VEHICLE_CONFIG.tractionControlThreshold) {
+      const tc = clamp(
+        1 - (priorSlip - VEHICLE_CONFIG.tractionControlThreshold)
+          / VEHICLE_CONFIG.tractionControlRange,
+        VEHICLE_CONFIG.tractionControlMin, 1,
+      );
+      torqueDemand *= tc;
+    }
+    const lateralLimit = VEHICLE_CONFIG.tireMu * normalForce;
+    const longitudinalLimit = VEHICLE_CONFIG.tireLongitudinalMu * normalForce;
+    const radius = VEHICLE_CONFIG.wheelRadius;
+    const peakDriveTorque = longitudinalLimit * radius * 1.05;
+    const cappedDrive = Math.sign(torqueDemand) * Math.min(Math.abs(torqueDemand), peakDriveTorque);
+    const motorTorque = controls.brake ? 0 : cappedDrive;
+    let brakeTorque = 0;
+    if (controls.brake) {
+      const brakeSpeed = Math.abs(vLong);
+      const direction = Math.abs(wheel.angularVelocity) > 0.5 ? Math.sign(wheel.angularVelocity) : Math.sign(vLong);
+      // ABS-style torque limit: never command more brake torque than the
+      // tire can transmit at its peak, so wheels slow at the peak-slip point
+      // instead of locking and dropping to ~78% sliding grip.
+      const peakBrakeTorque = longitudinalLimit * radius * 0.97;
+      const brakeTorqueLimit = Math.min(VEHICLE_CONFIG.maxBrakeTorque, peakBrakeTorque);
+      brakeTorque = -direction * brakeTorqueLimit * clamp(brakeSpeed / 0.05, 0, 1);
+    }
+    const wheelInertia = VEHICLE_CONFIG.wheelInertia;
+    const rolling = normalForce > 0
+      ? -Math.sign(wheel.angularVelocity || vLong) * Math.min(2.2, Math.abs(wheel.angularVelocity) * 0.08)
+      : 0;
+    const wheelTorque = motorTorque + brakeTorque + rolling;
+    // Lateral slip-angle relaxation.
+    const slipRelax = 1 - Math.exp(-dt * VEHICLE_CONFIG.lateralRelaxationHz);
+    wheel.lateralSlip += (vSide - wheel.lateralSlip) * slipRelax;
+    const vRef = Math.max(Math.abs(vLong), 1.5);
+    const slipAngle = Math.atan2(wheel.lateralSlip, vRef);
+    const curveC = VEHICLE_CONFIG.tireCurveShape;
+    const peakRatio = VEHICLE_CONFIG.tirePeakSlipRatio;
+    const peakAngle = VEHICLE_CONFIG.tirePeakSlipAngle;
+    const B_long = Math.tan(Math.PI / (2 * curveC)) / peakRatio;
+    const B_lat = Math.tan(Math.PI / (2 * curveC)) / peakAngle;
+    const lateralShape = curveC * Math.atan(B_lat * Math.abs(slipAngle));
+    const lateralPure = -Math.sign(slipAngle) * lateralLimit * Math.sin(lateralShape);
+    // Combined-slip friction-circle tire model: pure longitudinal and lateral
+    // curves are evaluated from slip ratio and slip angle, then scaled together
+    // so neither force can use the whole circle while the other is demanded.
+    const evaluateTire = (omega) => {
+      const kappa = clamp((omega * radius - vLong) / vRef, -1.5, 1.5);
+      const longitudinalShape = curveC * Math.atan(B_long * Math.abs(kappa));
+      const fxPure = Math.sign(kappa) * longitudinalLimit * Math.sin(longitudinalShape);
+      const normalized = Math.hypot(
+        fxPure / Math.max(1e-6, longitudinalLimit),
+        lateralPure / Math.max(1e-6, lateralLimit),
+      );
+      const scale = normalized > 1 && normalized > 1e-9 ? 1 / normalized : 1;
+      return { fx: fxPure * scale, fy: lateralPure * scale, kappa };
+    };
+    // Implicit Newton solve for wheel speed with the nonlinear slip curve.
+    let nextOmega = clamp(
+      wheel.angularVelocity + dt * wheelTorque / wheelInertia,
+      -VEHICLE_CONFIG.maxWheelAngularSpeed, VEHICLE_CONFIG.maxWheelAngularSpeed,
+    );
+    for (let iter = 0; iter < 12; iter++) {
+      const tire = evaluateTire(nextOmega);
+      const residual = wheelInertia * (nextOmega - wheel.angularVelocity) / dt
+        - wheelTorque + tire.fx * radius;
+      const epsOmega = 1e-3;
+      const tire2 = evaluateTire(nextOmega + epsOmega);
+      const dFx = (tire2.fx - tire.fx) / epsOmega;
+      const dResidual = wheelInertia / dt + radius * dFx;
+      if (Math.abs(dResidual) < 1e-9) break;
+      const delta = clamp(residual / dResidual, -5, 5);
+      nextOmega = clamp(nextOmega - delta,
+        -VEHICLE_CONFIG.maxWheelAngularSpeed, VEHICLE_CONFIG.maxWheelAngularSpeed);
+      if (Math.abs(delta) < 1e-6) break;
+    }
+    if (controls.brake && wheel.angularVelocity * nextOmega < 0) nextOmega = 0;
+    // Braking must only decelerate a wheel: reject any Newton root that spins
+    // the wheel faster in either direction, which otherwise causes a slight
+    // forward creep just before stopping.
+    if (controls.brake && Math.abs(nextOmega) > Math.abs(wheel.angularVelocity) + 1e-6) {
+      nextOmega = wheel.angularVelocity;
+    }
+    const solvedTire = evaluateTire(nextOmega);
+    const fx = solvedTire.fx;
+    const fy = solvedTire.fy;
+    wheel.slipAngle = slipAngle;
+    wheel.slipRatio = solvedTire.kappa;
+    const slip = nextOmega * radius - vLong;
+    wheel.lateralForce = fy;
+    wheel.longitudinalForce = fx;
+    if (normalForce > 0) {
+      const tireForce = tractionForward.clone().multiplyScalar(fx).addScaledVector(tractionSide, fy);
+      // Apply tire forces at the filtered contact patch so chassis torque uses the correct lever arm.
+      chassis.addForceAtPoint(v3(tireForce), v3(point), true);
+      // When part of the contact patch lies on a loose rock, return the
+      // matching share of normal and tire force to that rock so the ray-based
+      // tire can push and roll it instead of treating it as immovable ground.
+      const rockContacts = new Map();
+      for (const hit of hits) if (hit.body?.isDynamic()) {
+        let contact = rockContacts.get(hit.body);
+        if (!contact) { contact = { count: 0, point: new THREE.Vector3() }; rockContacts.set(hit.body, contact); }
+        contact.count++; contact.point.add(hit.point);
+      }
+      for (const [rockBody, contact] of rockContacts) {
+        const share = contact.count / hits.length;
+        const reaction = up.clone().multiplyScalar(-normalForce * share).addScaledVector(tireForce, -share);
+        const cap = VEHICLE_CONFIG.rockReactionCap;
+        if (reaction.length() > cap) reaction.setLength(cap);
+        contact.point.multiplyScalar(1 / contact.count);
+        rockBody.addForceAtPoint(v3(reaction), v3(contact.point), true);
+      }
+      wheel.dustSlip = Math.abs(slip) + Math.abs(wheel.lateralSlip) * 0.45;
+      if (trace) wheel._tireForce = v3(tireForce);
+    } else if (trace) {
+      wheel._tireForce = { x: 0, y: 0, z: 0 };
+    }
+    wheel.angularVelocity = nextOmega;
+    wheel.rotation += wheel.angularVelocity * dt;
+    if (trace) trace.push({
+      index, rays: hits.length, rayNormals: hits.map(hit => v3(hit.normal)),
+      hitDistances: hits.map(hit => hit.toi), suspensionLength: length,
+      contactPoint: v3(point), forceApplicationPoint: v3(forcePoint),
+      compression, compressionVelocity, coilCompression, coilLength: kinematics.coilLength,
+      motionRatio: kinematics.motionRatio, springForce, damperForce, normalForce, suspensionAxis: v3(up),
+      suspensionForce: v3(up.clone().multiplyScalar(normalForce)),
+      tireForce: wheel._tireForce, tireApplicationPoint: v3(point), longitudinalForce: fx, lateralForce: fy,
+      slipAngle, slipRatio: wheel.slipRatio, steeringScale, motorTorque, brakeTorque,
+    });
+  }
+  // Front and rear anti-roll bars are physical torsional couplings between the
+  // left and right suspension arms. Each bar's twist is the difference in
+  // suspension travel across the axle; the resulting equal-and-opposite forces
+  // are applied at the left and right chassis hardpoints, so their separated
+  // lines of action create the real lever-arm roll moment on the rigid body.
+  // There is no roll-angle clamp and no artificial roll-axis damping torque.
+  const antiRollLog = [];
+  for (const [left, right, stiffness, dampingRate] of [
+    [0, 2, VEHICLE_CONFIG.antiRollFront, VEHICLE_CONFIG.antiRollDampingFront],
+    [1, 3, VEHICLE_CONFIG.antiRollRear, VEHICLE_CONFIG.antiRollDampingRear],
+  ]) {
+    const a = suspensionStates[left], b = suspensionStates[right];
+    if (!a || !b) continue;
+    const twist = a.compression - b.compression;
+    const twistRate = a.compressionVelocity - b.compressionVelocity;
+    const antiRollForce = (stiffness * twist + dampingRate * twistRate) * (vehicle.antiRollScale ?? 1);
+    antiRollLog.push({ axle: left === 0 ? 'front' : 'rear', force: antiRollForce, twist, twistRate });
+    if (Math.abs(antiRollForce) < 1e-3) continue;
+    // More-compressed side: push the chassis up there and down on the opposite
+    // hardpoint. Equal and opposite, so the bar adds no net vertical force.
+    chassis.addForceAtPoint(v3(up.clone().multiplyScalar(antiRollForce)), v3(a.hardpoint), true);
+    chassis.addForceAtPoint(v3(up.clone().multiplyScalar(-antiRollForce)), v3(b.hardpoint), true);
+  }
+  vehicle.lastAntiRoll = antiRollLog;
+  // Safety limits for rare bad contacts: stop a single impulse from spinning
+  // the chassis up into an unrecoverable roll/pitch, and cap upward speed.
+  const angular = chassis.angvel();
+  const angularSpeed = Math.hypot(angular.x, angular.y, angular.z);
+  if (angularSpeed > VEHICLE_CONFIG.maxAngularSpeed) {
+    const scale = VEHICLE_CONFIG.maxAngularSpeed / angularSpeed;
+    chassis.setAngvel({ x: angular.x * scale, y: angular.y * scale, z: angular.z * scale }, true);
+  }
+  const linear = chassis.linvel();
+  if (linear.y > 4.0) chassis.setLinvel({ x: linear.x, y: 4.0, z: linear.z }, true);
+  // Static brake hold: once the vehicle has effectively stopped, lock it
+  // completely instead of letting tire/suspension integration creep at a few
+  // millimetres per second.
+  if (controls.brake && Math.abs(controls.throttle) < 0.02) {
+    const stoppedLinear = chassis.linvel();
+    if (Math.hypot(stoppedLinear.x, stoppedLinear.z) < 0.03) {
+      chassis.setLinvel({ x: 0, y: stoppedLinear.y, z: 0 }, true);
+      chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      for (const wheel of vehicle.wheels) wheel.angularVelocity = 0;
+    }
+  }
+  if (trace) vehicle.lastTrace = trace;
+}
+
+export function resetWheelStates(vehicle) {
+  if (vehicle.steering) {
+    vehicle.steering.angle = 0; vehicle.steering.rate = 0;
+    vehicle.steering.satTorque = 0; vehicle.steering.kickback = 0;
+    vehicle.steering.resistance = 0; vehicle.steering.targetAngle = 0;
+  }
+  for (const wheel of vehicle.wheels) {
+    wheel.angularVelocity = 0; wheel.rotation = 0; wheel.steerAngle = 0;
+    wheel.suspensionLength = VEHICLE_CONFIG.restLength - staticSuspensionSag();
+    wheel.normalLoad = 0; wheel.initializedContact = false; wheel.filteredNormal = { x: 0, y: 1, z: 0 }; wheel.dustSlip = 0;
+    wheel.lateralSlip = 0; wheel.slipAngle = 0; wheel.slipRatio = 0;
+    wheel.lateralForce = 0; wheel.longitudinalForce = 0; wheel.prevNormalLoad = 0;
+    wheel.contactPoint = null; wheel.contactNormal = null;
+  }
+}
+
+function setBeamBetween(THREE, mesh, from, to) {
+  const direction = new THREE.Vector3().subVectors(to, from);
+  mesh.position.copy(from).add(to).multiplyScalar(0.5);
+  mesh.scale.y = direction.length();
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+}
+
+export function refreshVehicle(THREE, model, chassis, vehicle, steerAngle, steeringWheelAngle) {
+  const pose = chassis.translation(), rotation = chassis.rotation();
+  const bodyQ = new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
+  model.rover.position.set(pose.x, pose.y, pose.z);
+  model.rover.quaternion.copy(bodyQ);
+  for (const wheel of model.wheels) {
+    const state = vehicle.wheels[wheel.meta.index];
+    // Wheel centre, camber and track change are solved from the lower-arm arc
+    // and double-wishbone geometry, never a linear slider.
+    const kin = suspensionKinematics(wheel.meta, state.suspensionLength);
+    wheel.group.position.set(kin.hub.x, kin.hub.y, kin.hub.z);
+    const steeringRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), state.steerAngle);
+    const camberRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kin.camber);
+    const spinRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -state.rotation);
+    wheel.group.quaternion.copy(steeringRotation).multiply(camberRotation).multiply(spinRotation);
+  }
+  model.steeringWheel.rotation.z = steeringWheelAngle;
+  const vec = p => new THREE.Vector3(p.x, p.y, p.z);
+  for (const part of model.rover.userData.suspension) {
+    const state = vehicle.wheels[part.wheel.index];
+    const kin = suspensionKinematics(part.wheel, state.suspensionLength);
+    const top = vec(kin.shockTop), bottom = vec(kin.shockBottom);
+    setBeamBetween(THREE, part.coil, bottom, top);
+    const axis = top.clone().sub(bottom).normalize();
+    const bodyLength = clamp(kin.coilLength * 0.56, 0.12, 0.28);
+    const bodyEnd = top.clone().addScaledVector(axis, -bodyLength);
+    setBeamBetween(THREE, part.damperBody, top, bodyEnd);
+    setBeamBetween(THREE, part.damperRod, bottom, bodyEnd);
+    const lowerBall = vec(kin.lowerBallJoint);
+    const upperBall = vec(kin.upperBallJoint);
+    setBeamBetween(THREE, part.lowerArmFront,
+      vec(kin.lowerInnerFront), lowerBall);
+    setBeamBetween(THREE, part.lowerArmRear,
+      vec(kin.lowerInnerRear), lowerBall);
+    setBeamBetween(THREE, part.upperArm, vec(kin.upperInnerFront), vec(kin.upperBallJoint));
+    setBeamBetween(THREE, part.upperArmRear, vec(kin.upperInnerRear), vec(kin.upperBallJoint));
+    setBeamBetween(THREE, part.upright, lowerBall, upperBall);
+    setBeamBetween(THREE, part.hubSpindle, lowerBall, vec(kin.hub));
+    part.lowerBallJoint.position.copy(lowerBall);
+    part.upperBallJoint.position.copy(upperBall);
+    const seatQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+    for (const [seat, point] of [
+      [part.springSeatBottom, bottom],
+      [part.springSeatTop, top],
+    ]) {
+      seat.position.copy(point).addScaledVector(axis, seat === part.springSeatBottom ? 0.012 : -0.012);
+      seat.quaternion.copy(seatQuat);
+      seat.scale.set(0.082, 0.022, 0.082);
+    }
+    part.lowerMount.position.set(kin.shockBottom.x, kin.shockBottom.y, kin.shockBottom.z);
+  }
+}
+
+function uprightRotation(THREE, chassis, surfaceUp) {
+  const rotation = chassis.rotation();
+  let forward = new THREE.Vector3(1, 0, 0).applyQuaternion(
+    new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w),
+  );
+  forward.addScaledVector(surfaceUp, -forward.dot(surfaceUp));
+  if (forward.lengthSq() < 1e-7) forward = new THREE.Vector3(0, 0, 1).cross(surfaceUp);
+  forward.normalize();
+  const right = forward.clone().cross(surfaceUp).normalize();
+  forward = surfaceUp.clone().cross(right).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(forward, surfaceUp, right),
+  );
+}
+
+export function resetVehicleOnPlane(THREE, chassis, x, z, groundHeight = 0) {
+  const position = new THREE.Vector3(x, groundHeight, z);
+  const rotation = uprightRotation(THREE, chassis, new THREE.Vector3(0, 1, 0));
+  chassis.setTranslation({ x: position.x, y: position.y, z: position.z }, true);
+  chassis.setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w }, true);
+  chassis.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
+}
+
+export class RolloverRecovery {
+  constructor({ THREE, indicator }) {
+    this.THREE = THREE;
+    this.indicator = indicator;
+    this.heightAt = () => 0;
+    this.elapsed = 0;
+    this.lastPosition = { x: 0, z: 0, y: 0 };
+  }
+
+  reset() {
+    this.elapsed = 0;
+    this.lastPosition = { x: 0, z: 0, y: 0 };
+    this.indicator.style.display = 'none';
+  }
+
+  update(deltaTime, chassis) {
+    const position = chassis.translation();
+    this.lastPosition = { x: position.x, y: position.y, z: position.z };
+    const normal = new this.THREE.Vector3(0, 1, 0);
+    const rotation = chassis.rotation();
+    const bodyUp = new this.THREE.Vector3(0, 1, 0).applyQuaternion(
+      new this.THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w),
+    );
+    const linear = chassis.linvel(), angular = chassis.angvel();
+    const nearlyStill = Math.hypot(linear.x, linear.y, linear.z) < 0.22
+      && Math.hypot(angular.x, angular.y, angular.z) < 0.22;
+
+    if (bodyUp.dot(normal) >= 0.38 || !nearlyStill) {
+      this.reset();
+      return false;
+    }
+
+    this.elapsed += deltaTime;
+    this.indicator.style.display = 'block';
+    this.indicator.textContent = `RECOVERING · ${Math.max(0, 5 - this.elapsed).toFixed(1)} s`;
+    if (this.elapsed < 4.999) return false;
+
+    resetVehicleOnPlane(this.THREE, chassis, this.lastPosition.x, this.lastPosition.z,
+      vehicleSpawnHeight(this.heightAt, this.lastPosition.x, this.lastPosition.z));
+    this.reset();
+    return true;
+  }
+}

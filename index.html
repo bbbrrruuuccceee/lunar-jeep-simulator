@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d14">
+  <title>Lunar Jeep · Blue Scrambler SRT · V10.53</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true">◒</div>
+        <div>
+          <h1>Lunar Jeep · Scrambler SRT</h1>
+          <div class="sub">Blue open-cage Scrambler pickup · 2000 kg lunar suspension · streaming highlands · 1.625 m/s²</div>
+        </div>
+      </div>
+      <div class="version">BUILD V10.53 · DYNAMIC FIVE-LAYER STONE PILE</div>
+    </header>
+
+    <section class="toolbar" aria-label="Terrain controls">
+      <div class="seedbox">
+        <label for="seed">Seed</label>
+        <input id="seed" maxlength="24" value="mare-tranquillitatis" aria-label="Planet seed">
+      </div>
+      <button class="primary" id="generate">Generate terrain</button>
+      <button id="random">Random seed</button>
+      <button id="cameraToggle" aria-pressed="false">Camera: Chase (C)</button>
+      <button id="suspensionToggle" aria-pressed="false">Suspension: Moon</button>
+      <button id="recordButton">Record</button>
+      <button id="replayButton">Replay</button>
+      <button id="resetVehicle" class="reset-button">Reset Vehicle <kbd>R</kbd></button>
+      <div class="spacer"></div>
+      <div class="status"><i class="dot"></i><span id="state">LOADING LOCAL ENGINE…</span></div>
+    </section>
+
+    <section class="scene" aria-label="Lunar crater driving scene">
+      <div id="viewport" aria-label="Three-dimensional moon and Jeep"></div>
+      <div class="readout">
+        <div class="metric"><span>Distance</span><strong id="distance">0 m</strong></div>
+        <div class="metric"><span>Speed</span><strong id="speed">0 km/h</strong></div>
+        <div class="metric"><span>Surface</span><strong id="roughness">—</strong></div>
+      </div>
+      <div class="seed-tag">SEED <b id="seedLabel">mare-tranquillitatis</b> · INFINITE 3D CHUNKS</div>
+      <div class="recovery" id="recovery" role="status" aria-live="polite">RECOVERING · 5.0 s</div>
+      <div class="hint">Drive <kbd>W</kbd><kbd>S</kbd> · Steer <kbd>A</kbd><kbd>D</kbd> · Brake <kbd>Space</kbd> · Camera <kbd>C</kbd> · Drag to orbit</div>
+    </section>
+
+    <footer>
+      <span>Streamed smooth craters · Newtonian wheel and suspension forces · Moon gravity −1.625 m/s²</span>
+      <span>V10.53 · Three.js + local Rapier · dynamic stones</span>
+    </footer>
+  </main>
+  <script type="module" src="./js/main.js?v=10.53"></script>
+</body>
+</html>

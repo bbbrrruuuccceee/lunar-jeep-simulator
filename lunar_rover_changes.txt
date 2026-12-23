@@ -1,0 +1,120 @@
+Lunar Rover Simulator — Change Summary
+=====================================
+Current version: V10.53 (lunar_rover_v10_53_dynamic_stones)
+Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
+Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
+Browser cache-busting version: ?v=10.53
+
+PHYSICS
+-------
+- Vehicle mass 2000 kg; lunar gravity fixed at 1.625 m/s^2. No Earth gravity option.
+- Suspension: double wishbone; front suspension constrained to vertical travel.
+  Moon and Earth suspension presets (spring/damper/current/ARB setup) selectable
+  with the suspension button; presets switch the existing vehicle without
+  regenerating terrain.
+- Tires: Pacejka-style force curves, peak drive slip ratio 0.12, peak slip angle
+  0.10 rad, curve shape 1.5. Independent peak friction values:
+    lateral mu = 2.20, longitudinal mu = 1.40.
+  Combined slip uses a friction ellipse. Lateral relaxation rate = 65 Hz.
+- Wheel-speed tire solve is implicit Newton with 12 iterations. This fixed the
+  reverse-drive bug where front wheels could converge to a positive-slip root
+  (forward force) and cancel reverse. Reverse now accelerates to ~4.8 m/s in
+  2.75 s and reverse steering is stable.
+- Self-aligning steering torque flips sign with travel direction so reversing
+  does not oscillate left/right. Steering assist stiffness = 2200.
+- Speed-sensitive steering taper now starts at 14 m/s, ends at 28 m/s, max
+  reduction 55%. Max steering lock ~38.96 degrees.
+- Braking: max brake torque 800 Nm per wheel, ABS-style torque limit at ~97% of
+  peak longitudinal grip. Low-speed fade ends at 0.05 m/s. Static brake hold
+  below 0.03 m/s locks horizontal velocity, angular velocity and wheel spin,
+  so the vehicle reaches a true 0 km/h stop (~3.70 s from 30 km/h).
+- Traction control and hill assist (moon gravity) remain enabled.
+
+TEST TRACK AT SPAWN (works for every terrain seed)
+-------------------------------------------------
+- Flat spawn pad. Existing fixed platform: x=4-9 ramp up to 1 m platform
+  (x=9-35), ramp down x=35-40.
+- Original platform features: small washboard bumps, smooth long waves,
+  left/right different phase waves, alternating single-side bumps.
+- Extended platform: 12 m ramp up (x=44-56) to 2.8 m high platform x=56-88,
+  ramp down x=88-100.
+  * x=58-68: left/right independent sin/cos waves, 0.35 m amplitude, 6 m wavelength.
+  * x=68-79: larger cos/sin waves, 0.55 m amplitude, 8 m wavelength.
+  * x=79-87: alternating 0.45 m single-side bumps.
+- Track terrain is generated from the same height function used for mesh,
+  normals and Rapier colliders. Boulders are excluded from the course.
+
+ROCK CAVITY AT END OF COURSE
+---------------------------
+- 3.2 m deep cavity with gentle 12 m slopes on both ends:
+  x=104-116 down, flat floor x=116-124, x=124-136 up.
+- Floor filled with five brick-offset layers of moon rocks: 445 dynamic
+  stones total (160 + 126 + 96 + 45 + 18), each a separate Rapier rigid body
+  with a scaled convex-hull collider built from the moon-rock mesh, density
+  2200 kg/m3, friction 1.0 (max combine), restitution 0.02, CCD and two extra
+  solver iterations. Instanced rendering follows every awake body.
+- The supported stack starts asleep so the five layers remain readable until
+  the rover or a wheel touches it; contact wakes stones through Rapier's
+  contact islands so they push, roll and collide with each other and the body
+  shell. Loose stones use collision membership 0x0008; the chassis shell now
+  includes that bit. Large embedded boulders remain wheel-only.
+- Rocks are generated deterministically per terrain seed and split correctly
+  across four chunk pieces (4/-1, 4/0, 5/-1, 5/0).
+- Physics world uses 8 solver iterations, 2 internal PGS iterations, 4 CCD
+  substeps, and normalizedAllowedLinearError 0.002.
+- Surrounding pad and boulder exclusion extend to x=148.
+
+VISUALS
+-------
+- Procedural wheels restored; STL wheel integration removed.
+- Moon terrain textured from baked moon ground texture + normal map, seamless
+  mirrored repeat. Optimized moon rock GLB used for boulders.
+- Wheel-arch black trim hoops removed; wheelhouse liner arcs shortened (stop at
+  y=-0.30) to remove protruding arch pieces.
+- Front belly panel, simple tube lower/upper A-arms, knuckles, hubs, coilovers,
+  chassis braces and rear crossmember retained. No tie rods or A-arm plates.
+
+CAMERAS
+-------
+- Chase camera: world-horizontal up, looks at rover center, follows terrain
+  height with smoothing; no body roll/pitch.
+- FPV: rigidly attached to chassis, follows pitch/roll; driver eye slightly
+  raised to avoid clipping; mouse drag adds clamped yaw/pitch look.
+- C toggles camera mode and now remembers separate FPV and Chase look/orbit
+  state, so switching away and back does not reset the view.
+
+RECORD / REPLAY
+---------------
+- Record button records current vehicle position/rotation/velocities, steering
+  and wheel state, plus every fixed-step input (throttle, steering, brake,
+  smoothed steering input and steering-wheel angle) with elapsed time.
+- Replay restores the recorded start and drives automatically. Camera switching
+  and mouse look remain available; WASD/Space/R inputs are ignored.
+- Backspace exits replay and restores the exact pre-replay vehicle state and
+  camera. Replay freezes at its end until Backspace.
+- Stopping recording stores the clip in lastRecording so the Replay button
+  works after Stop; replay duration is shown on the button.
+- Terrain generation, vehicle reset and suspension-mode buttons are blocked
+  during replay.
+
+BUILD / UI
+----------
+- Version text/title/footer updated to V10.53; all local module imports carry
+  ?v=10.53 cache-busting query strings.
+- index.html has Record and Replay buttons; Backspace cancels replay.
+- Tests are in diagnostics/*.mjs. Full suite passes after V10.53:
+  terrain_audit, vehicle_visual_audit, suspension_connection_audit,
+  wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
+  drivetrain_traction_test, front_grip_test, high_speed_grip_test,
+  steering_ffb_test, suspension_arb_test, suspension_types_test,
+  rock_impact_test, stone_pile_test, stone_drive_test.
+
+BACKUPS
+-------
+- Current version stays uncompressed at:
+  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v10_53_dynamic_stones
+- All previous versions are archived in:
+  /Users/bruceyan/Downloads/lunar rover sim/archive
+  (98 archives, maximum-compression .7z / .xz; validated with integrity tests).
+- Note: index.html cannot be opened directly via file:// because ES modules and
+  fetch of GLB/textures are blocked; use a local HTTP server such as start_local.py.

@@ -1,0 +1,26 @@
+{
+  "seed": "stone-stability-audit",
+  "sampledAreaMeters": [
+    360,
+    360
+  ],
+  "sampleStepMeters": 2,
+  "minimumHeightMeters": -4.460928410856464,
+  "maximumHeightMeters": 29.214861977449697,
+  "reliefMeters": 33.67579038830616,
+  "maximumSampledSlope": 0.9836284503176878,
+  "shareAboveMeters": {
+    "3": 0.9208510118738744,
+    "8": 0.7354171118097739,
+    "15": 0.40920606819083666,
+    "20": 0.2716339550074784
+  },
+  "chunks": 25,
+  "seamPairs": 40,
+  "seamMismatches": 0,
+  "rocks": 42,
+  "rockTriangles": 7560,
+  "inwardOrDegenerateTriangles": 0,
+  "nonManifoldEdges": 0,
+  "physicsColliders": 146
+}
