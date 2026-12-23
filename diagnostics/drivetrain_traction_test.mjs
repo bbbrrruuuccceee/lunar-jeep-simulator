@@ -21,11 +21,12 @@ function makeWorld(heightAt = () => 0, seed = 'drivetrain-test') {
   return { world, terrain, chassis, vehicle, startY };
 }
 
-// 1. Flat 0 -> 30 km/h acceleration.
+// 1. Flat 0 -> 30 km/h acceleration. The rating is 25 kW / 700 Nm total,
+//    so this is a long, traction-monitored pull rather than a drag launch.
 const accel = makeWorld();
 let t30 = null;
 const accelStats = { steps: 0, rearSlip: 0, maxRearSlip: 0, rearN: 0, frontN: 0, driveForce: 0, rearLateral: 0, maxUtil: 0 };
-for (let i = 0; i < 6 * 240; i++) {
+for (let i = 0; i < 20 * 240; i++) {
   stepVehiclePhysics(THREE, RAPIER, accel.world, accel.chassis, accel.vehicle,
     { throttle: 1, brake: false }, dt, 0);
   accel.world.step();
@@ -137,14 +138,14 @@ const cornerResult = {
 };
 
 const checks = {
-  acceleratesTo30Quickly: t30 !== null && t30 < 5.5,
+  acceleratesTo30Realistically: t30 !== null && t30 > 8 && t30 < 18,
   rearStaysPlantedUnderPower: accelResult.rearNormalLoadN > 1150 && accelResult.rearNormalLoadN > accelResult.frontNormalLoadN,
-  rearSlipControlledNotSaturated: accelResult.averageRearSlipRatio > 0.04
-    && accelResult.averageRearSlipRatio < 0.30 && accelResult.maxRearSlipRatio < 0.45,
-  enoughDriveForce: accelResult.driveForceN > 1400,
+  rearSlipControlledNotSaturated: accelResult.averageRearSlipRatio >= 0
+    && accelResult.averageRearSlipRatio < 0.12 && accelResult.maxRearSlipRatio < 0.35,
+  driveForceMatchesRatedTorque: accelResult.driveForceN > 1400 && accelResult.driveForceN < 1700,
   frictionCircleRespected: accelResult.maxFrictionUtilization <= 1.02
     && climbResult.maxFrictionUtilization <= 1.02,
-  climbsSlopeStrongly: climbResult.heightGained > 1.0 && climbResult.speedKmh > 8,
+  climbsSlopeSteadily: climbResult.heightGained > 1.0 && climbResult.speedKmh > 5,
   slopeRearPlanted: climbResult.rearNormalLoadN > 1000,
   rearKeepsLateralGripUnderPower: cornerResult.rearLateralForceN > 300
     && cornerResult.rearLongitudinalForceN > 200 && cornerResult.maxFrictionUtilization <= 1.02,
@@ -158,7 +159,14 @@ console.log(JSON.stringify({
   drivetrain: {
     frontDriveShare: VEHICLE_CONFIG.frontDriveShare,
     rearDriveShare: 1 - VEHICLE_CONFIG.frontDriveShare,
-    maxWheelTorque: VEHICLE_CONFIG.maxWheelTorque,
+    maxTotalWheelTorque: VEHICLE_CONFIG.maxTotalWheelTorque,
+    maxDrivePower: VEHICLE_CONFIG.maxDrivePower,
+    nominalHorsepower: +(VEHICLE_CONFIG.maxDrivePower / 745.7).toFixed(1),
+    baseSpeedKmh: +(VEHICLE_CONFIG.maxDrivePower / VEHICLE_CONFIG.maxTotalWheelTorque
+      * VEHICLE_CONFIG.wheelRadius * 3.6).toFixed(1),
+    calculatedWheelForceN: +(VEHICLE_CONFIG.maxTotalWheelTorque / VEHICLE_CONFIG.wheelRadius).toFixed(0),
+    nominalAccelerationMs2: +(VEHICLE_CONFIG.maxTotalWheelTorque / VEHICLE_CONFIG.wheelRadius
+      / VEHICLE_CONFIG.mass).toFixed(2),
     tirePeakSlipRatio: VEHICLE_CONFIG.tirePeakSlipRatio,
     tractionControl: {
       threshold: VEHICLE_CONFIG.tractionControlThreshold,

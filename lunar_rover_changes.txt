@@ -1,9 +1,9 @@
 Lunar Rover Simulator — Change Summary
 =====================================
-Current version: V10.53 (lunar_rover_v10_53_dynamic_stones)
+Current version: V10.54 (lunar_rover_v10_54_rated_drivetrain)
 Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
 Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
-Browser cache-busting version: ?v=10.53
+Browser cache-busting version: ?v=10.54
 
 PHYSICS
 -------
@@ -16,19 +16,28 @@ PHYSICS
   0.10 rad, curve shape 1.5. Independent peak friction values:
     lateral mu = 2.20, longitudinal mu = 1.40.
   Combined slip uses a friction ellipse. Lateral relaxation rate = 65 Hz.
-- Wheel-speed tire solve is implicit Newton with 12 iterations. This fixed the
-  reverse-drive bug where front wheels could converge to a positive-slip root
-  (forward force) and cancel reverse. Reverse now accelerates to ~4.8 m/s in
-  2.75 s and reverse steering is stable.
+- Wheel-speed tire solve scans the full nonlinear slip curve and brackets the
+  lowest-|slip| rolling root. This avoids the unstable high-slip branch at low
+  torque and keeps reverse drive clean (all four wheels spin backward; reverse
+  reaches ~3.5 m/s after 5 s) with stable reverse steering.
+- Drivetrain rating is fixed: 25 kW (33.5 hp) total mechanical power and 700 Nm
+  total wheel torque. With the 40/60 front/rear split the axles receive 280 Nm
+  / 420 Nm (140 / 210 Nm per wheel). Peak torque holds to 35.7 rad/s (56.6 km/h),
+  above which the motors hold exactly 25 kW and torque follows power/speed. No
+  grade-dependent torque boost or synthetic speed taper remains.
+- Nominal low-speed acceleration from the rating is 700 / 0.44 / 2000 = 0.80
+  m/s^2. Measured 0-30 km/h is 13.98 s, average drive force ~1562 N and average
+  rear slip 0.016. A 30% slope gains 1.24 m in 5 s and exits at 6.5 km/h.
 - Self-aligning steering torque flips sign with travel direction so reversing
-  does not oscillate left/right. Steering assist stiffness = 2200.
+  does not oscillate left/right. Steering assist stiffness = 3600, damping 50
+  (raised to keep full-lock authority under gentler acceleration).
 - Speed-sensitive steering taper now starts at 14 m/s, ends at 28 m/s, max
   reduction 55%. Max steering lock ~38.96 degrees.
 - Braking: max brake torque 800 Nm per wheel, ABS-style torque limit at ~97% of
   peak longitudinal grip. Low-speed fade ends at 0.05 m/s. Static brake hold
   below 0.03 m/s locks horizontal velocity, angular velocity and wheel spin,
   so the vehicle reaches a true 0 km/h stop (~3.70 s from 30 km/h).
-- Traction control and hill assist (moon gravity) remain enabled.
+- Traction control remains enabled.
 
 TEST TRACK AT SPAWN (works for every terrain seed)
 -------------------------------------------------
@@ -99,22 +108,22 @@ RECORD / REPLAY
 
 BUILD / UI
 ----------
-- Version text/title/footer updated to V10.53; all local module imports carry
-  ?v=10.53 cache-busting query strings.
+- Version text/title/footer updated to V10.54; all local module imports carry
+  ?v=10.54 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.
-- Tests are in diagnostics/*.mjs. Full suite passes after V10.53:
+- Tests are in diagnostics/*.mjs. Full suite passes after V10.54:
   terrain_audit, vehicle_visual_audit, suspension_connection_audit,
   wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
   drivetrain_traction_test, front_grip_test, high_speed_grip_test,
   steering_ffb_test, suspension_arb_test, suspension_types_test,
-  rock_impact_test, stone_pile_test, stone_drive_test.
+  rock_impact_test, stone_pile_test, stone_drive_test, reverse_drive_test.
 
 BACKUPS
 -------
 - Current version stays uncompressed at:
-  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v10_53_dynamic_stones
+  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v10_54_rated_drivetrain
 - All previous versions are archived in:
   /Users/bruceyan/Downloads/lunar rover sim/archive
-  (98 archives, maximum-compression .7z / .xz; validated with integrity tests).
+  (99 archives, maximum-compression .7z / .xz; validated with integrity tests).
 - Note: index.html cannot be opened directly via file:// because ES modules and
   fetch of GLB/textures are blocked; use a local HTTP server such as start_local.py.

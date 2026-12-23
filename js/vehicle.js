@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=10.53';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=10.54';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.94, index: 0 },
@@ -632,11 +632,16 @@ export const VEHICLE_CONFIG = {
   frontDriveShare: 0.40,
   tractionControlThreshold: 0.12, tractionControlRange: 0.15,
   tractionControlMin: 0.15,
-  hillAssistGain: 1.80, hillAssistMax: 0.55,
   steeringTaperStart: 14, steeringTaperEnd: 28, steeringTaperAmount: 0.55,
   pneumaticTrail: 0.075, casterTrail: 0.035,
-  steeringAssistStiffness: 2200, steeringAssistDamping: 45, steeringInertia: 0.22,
-  maxWheelTorque: 560, maxBrakeTorque: 800, maxSpeed: 28, maxSteerAngle: 0.68,
+  steeringAssistStiffness: 3600, steeringAssistDamping: 50, steeringInertia: 0.22,
+  // Fixed drivetrain rating: 25 kW (33.5 hp) total mechanical power and
+  // 700 Nm total wheel torque. The 40/60 front/rear split gives 280 Nm to
+  // the front axle and 420 Nm to the rear axle at low speed. Above the
+  // 35.7 rad/s base speed (56.6 km/h) the motors hold exactly 25 kW, so
+  // torque falls as power/speed. No grade-dependent boost or synthetic
+  // speed taper is applied.
+  maxTotalWheelTorque: 700, maxDrivePower: 25000, maxBrakeTorque: 800, maxSteerAngle: 0.68,
 };
 
 // Suspension presets. Earth mode scales spring, damping, bump-stop and
@@ -934,6 +939,12 @@ export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
 
 function v3(v) { return { x: v.x, y: v.y, z: v.z }; }
 function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+// Dense around zero slip so the low-slip rolling root is never skipped, with
+// wider samples covering a fully spinning wheel.
+const WHEEL_SLIP_SOLVER_GRID = [
+  -2.0, -1.5, -1.0, -0.7, -0.45, -0.3, -0.2, -0.15, -0.12, -0.08, -0.04,
+  0, 0.04, 0.08, 0.12, 0.15, 0.2, 0.3, 0.45, 0.7, 1.0, 1.5, 2.0,
+];
 function smoothstep(lo, hi, x) {
   const t = clamp((x - lo) / (hi - lo), 0, 1);
   return t * t * (3 - 2 * t);
@@ -1167,24 +1178,21 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     }
 
     const velocity = new THREE.Vector3(pointVelocity.x, pointVelocity.y, pointVelocity.z);
-    // Extra motor torque only while climbing: grade resistance is
-    // m*g*sin(slope) = m*g*(forward dot surface normal). Flat-ground
-    // acceleration and top speed are therefore left unchanged.
-    const grade = Math.max(0, -forward.dot(normal));
-    const hillBoost = clamp(grade * VEHICLE_CONFIG.hillAssistGain, 0, VEHICLE_CONFIG.hillAssistMax);
     const tractionForward = forward.clone().addScaledVector(normal, -forward.dot(normal)).normalize();
     const tractionSide = normal.clone().cross(tractionForward).normalize();
     const vLong = velocity.dot(tractionForward), vSide = velocity.dot(tractionSide);
-    // Balanced 40/60 AWD split. Full torque is held to ~80 km/h, then tapers
-    // toward top speed. Traction control trims torque when the measured slip
-    // ratio runs past the tire's peak.
-    const speedRatio = clamp(chassisSpeed / VEHICLE_CONFIG.maxSpeed, 0, 1);
-    const torqueFalloff = clamp((1 - speedRatio) / 0.20, 0.12, 1);
+    // Balanced 40/60 AWD split with the same fixed motor rating on each axle:
+    // constant peak torque up to the base speed, then constant peak power.
+    // Traction control trims torque when measured slip exceeds the tire peak.
     const driveShare = front
       ? VEHICLE_CONFIG.frontDriveShare
       : 1 - VEHICLE_CONFIG.frontDriveShare;
-    let torqueDemand = controls.throttle * VEHICLE_CONFIG.maxWheelTorque * 2
-      * driveShare * torqueFalloff * (1 + hillBoost);
+    const commandedTorque = controls.throttle * VEHICLE_CONFIG.maxTotalWheelTorque
+      * driveShare * 0.5;
+    const motorPower = VEHICLE_CONFIG.maxDrivePower * driveShare / 2;
+    const powerTorque = motorPower / Math.max(Math.abs(wheel.angularVelocity), 1e-4);
+    let torqueDemand = Math.sign(commandedTorque)
+      * Math.min(Math.abs(commandedTorque), powerTorque);
     const priorSlip = Math.abs(wheel.slipRatio ?? 0);
     if (controls.throttle > 0.02 && priorSlip > VEHICLE_CONFIG.tractionControlThreshold) {
       const tc = clamp(
@@ -1242,27 +1250,45 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
       const scale = normalized > 1 && normalized > 1e-9 ? 1 / normalized : 1;
       return { fx: fxPure * scale, fy: lateralPure * scale, kappa };
     };
-    // Implicit Newton solve for wheel speed with the nonlinear slip curve.
-    let nextOmega = clamp(
-      wheel.angularVelocity + dt * wheelTorque / wheelInertia,
-      -VEHICLE_CONFIG.maxWheelAngularSpeed, VEHICLE_CONFIG.maxWheelAngularSpeed,
-    );
-    for (let iter = 0; iter < 12; iter++) {
-      const tire = evaluateTire(nextOmega);
-      const residual = wheelInertia * (nextOmega - wheel.angularVelocity) / dt
-        - wheelTorque + tire.fx * radius;
-      const epsOmega = 1e-3;
-      const tire2 = evaluateTire(nextOmega + epsOmega);
-      const dFx = (tire2.fx - tire.fx) / epsOmega;
-      const dResidual = wheelInertia / dt + radius * dFx;
-      if (Math.abs(dResidual) < 1e-9) break;
-      const delta = clamp(residual / dResidual, -5, 5);
-      nextOmega = clamp(nextOmega - delta,
-        -VEHICLE_CONFIG.maxWheelAngularSpeed, VEHICLE_CONFIG.maxWheelAngularSpeed);
-      if (Math.abs(delta) < 1e-6) break;
-    }
+    // Solve the wheel speed over the full nonlinear slip curve by scanning
+    // and bracketing. A local Newton solve can land on the unstable
+    // high-slip branch when the motor torque is reduced; the lowest-|kappa|
+    // root is the physical rolling equilibrium, and a sliding root is used
+    // only when the torque genuinely exceeds the available tire force.
+    const solveWheelSpeed = () => {
+      const residualAt = (omega) => wheelInertia * (omega - wheel.angularVelocity) / dt
+        - wheelTorque + evaluateTire(omega).fx * radius;
+      const maxOmega = VEHICLE_CONFIG.maxWheelAngularSpeed;
+      let previousKappa = -2.0;
+      let previousResidual = residualAt((vLong + previousKappa * vRef) / radius);
+      let bestKappa = null;
+      for (let sample = 1; sample < WHEEL_SLIP_SOLVER_GRID.length; sample++) {
+        const kappa = WHEEL_SLIP_SOLVER_GRID[sample];
+        const residual = residualAt((vLong + kappa * vRef) / radius);
+        if (Math.abs(residual) < 1e-7) {
+          if (bestKappa === null || Math.abs(kappa) < Math.abs(bestKappa)) bestKappa = kappa;
+        } else if (previousResidual * residual < 0) {
+          let lo = previousKappa, hi = kappa;
+          let fLo = previousResidual;
+          for (let iteration = 0; iteration < 32; iteration++) {
+            const mid = (lo + hi) * 0.5;
+            const fMid = residualAt((vLong + mid * vRef) / radius);
+            if (fLo * fMid <= 0) { hi = mid; } else { lo = mid; fLo = fMid; }
+          }
+          const root = (lo + hi) * 0.5;
+          if (bestKappa === null || Math.abs(root) < Math.abs(bestKappa)) bestKappa = root;
+        }
+        previousKappa = kappa;
+        previousResidual = residual;
+      }
+      if (bestKappa === null) {
+        return clamp(wheel.angularVelocity + dt * wheelTorque / wheelInertia, -maxOmega, maxOmega);
+      }
+      return clamp((vLong + bestKappa * vRef) / radius, -maxOmega, maxOmega);
+    };
+    let nextOmega = solveWheelSpeed();
     if (controls.brake && wheel.angularVelocity * nextOmega < 0) nextOmega = 0;
-    // Braking must only decelerate a wheel: reject any Newton root that spins
+    // Braking must only decelerate a wheel: reject any solver root that spins
     // the wheel faster in either direction, which otherwise causes a slight
     // forward creep just before stopping.
     if (controls.brake && Math.abs(nextOmega) > Math.abs(wheel.angularVelocity) + 1e-6) {
