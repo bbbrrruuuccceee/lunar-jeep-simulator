@@ -1,1 +1,6 @@
-{"type":"module","private":true}
+{
+  "type": "module",
+  "private": true,
+  "author": "ASDFGhost",
+  "license": "Apache-2.0"
+}

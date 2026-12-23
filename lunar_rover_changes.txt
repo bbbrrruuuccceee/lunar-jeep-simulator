@@ -122,6 +122,9 @@ README / IMAGES
 
 BUILD / UI
 ----------
+- Project license: Apache License 2.0, copyright 2026 ASDFGhost. Added the full
+  LICENSE text, a License section in README.md, and package.json author/license
+  metadata.
 - Version text/title/footer updated to V10.56; all local module imports carry
   ?v=10.56 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.

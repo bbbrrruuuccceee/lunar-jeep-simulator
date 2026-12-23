@@ -106,6 +106,12 @@ The full 16-test set:
 
 The terrain structural audit is `terrain_audit.mjs`; the suspension connection audit checks that the rendered wishbone, coilover and shock-tower endpoints match the kinematic hardpoints to floating-point tolerance.
 
+## License
+
+Copyright 2026 ASDFGhost.
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
+
 ## Version history (newest first)
 
 ### V10.56 power-only drivetrain, no torque or speed caps
