@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=10.54';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=10.55';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -13,9 +13,9 @@ import {
   RolloverRecovery,
   setSuspensionMode,
   refreshSuspensionSetup,
-} from './vehicle.js?v=10.54';
-import { RoverCamera } from './camera.js?v=10.54';
-import { loadMoonRock } from './rockModel.js?v=10.54';
+} from './vehicle.js?v=10.55';
+import { RoverCamera } from './camera.js?v=10.55';
+import { loadMoonRock } from './rockModel.js?v=10.55';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -39,6 +39,7 @@ let renderer, scene, camera, roverModel, lunarWorld, cameraRig, sun, sunTarget;
 let physicsWorld, chassis, vehicle, dustSystem, lastSafe = { x: 0, z: 0 };
 let moonRockAsset = null;
 let physicsReady = false;
+let photoCamera = null;
 let frameTime = performance.now();
 let accumulator = 0;
 let travelledDistance = 0;
@@ -446,7 +447,18 @@ function renderFrame(now) {
     distanceReadout.textContent = `${travelledDistance.toFixed(1)} m`;
     speedReadout.textContent = `${(Math.hypot(velocity.x, velocity.y, velocity.z) * 3.6).toFixed(1)} km/h`;
     surfaceReadout.textContent = 'CRATERED';
-    cameraRig.update(deltaTime, roverModel.rover, (x, z) => lunarWorld.heightAt(x, z));
+    if (photoCamera) {
+      // Scripted still camera used for the README image set (`index.html?photo`).
+      camera.position.copy(photoCamera.position);
+      camera.up.copy(photoCamera.up);
+      camera.lookAt(photoCamera.target);
+      if (camera.fov !== photoCamera.fov) {
+        camera.fov = photoCamera.fov;
+        camera.updateProjectionMatrix();
+      }
+    } else {
+      cameraRig.update(deltaTime, roverModel.rover, (x, z) => lunarWorld.heightAt(x, z));
+    }
   }
 
   dustSystem?.update(deltaTime);
@@ -488,6 +500,98 @@ function resetVehicleNow() {
   steeringWheelAngle = 0;
   resetWheelStates(vehicle);
   rollover.reset();
+}
+
+// Scripted still-camera helpers used by the README screenshot pass. Enabled
+// only when the page is opened with `?photo`, so normal play is untouched.
+function installPhotoMode() {
+  if (!new URLSearchParams(location.search).has('photo')) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    body.photo-mode header, body.photo-mode .toolbar, body.photo-mode .readout,
+    body.photo-mode .seed-tag, body.photo-mode .hint, body.photo-mode .recovery {
+      display: none !important;
+    }
+    body.photo-mode #viewport canvas { cursor: default; }
+  `;
+  document.head.appendChild(style);
+  window.__lunarPhoto = {
+    get scene3d() { return scene; },
+    get rover3d() { return roverModel.rover; },
+    get renderer3d() { return renderer; },
+    get camera3d() { return camera; },
+    get world3d() { return lunarWorld; },
+    get THREE() { return THREE; },
+    hideUi() { document.body.classList.add('photo-mode'); },
+    showUi() { document.body.classList.remove('photo-mode'); },
+    setCamera(position, target, options = {}) {
+      photoCamera = {
+        position: new THREE.Vector3(...position),
+        target: new THREE.Vector3(...target),
+        up: new THREE.Vector3(...(options.up ?? [0, 1, 0])),
+        fov: options.fov ?? 54,
+      };
+      camera.fov = photoCamera.fov;
+      camera.updateProjectionMatrix();
+    },
+    clearCamera() {
+      photoCamera = null;
+      camera.fov = 54;
+      camera.updateProjectionMatrix();
+    },
+    teleport(x, z, heading = 0) {
+      if (!physicsReady || !chassis) return false;
+      const half = heading * 0.5;
+      chassis.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+      resetVehicleOnPlane(THREE, chassis, x, z,
+        vehicleSpawnHeight((px, pz) => lunarWorld.heightAt(px, pz), x, z));
+      resetWheelStates(vehicle);
+      lunarWorld.updateAround(x, z, physicsWorld);
+      lunarWorld.syncLooseRocks();
+      lastSafe = { x, z };
+      rollover.reset();
+      return true;
+    },
+    setKeys(keys) {
+      heldKeys.clear();
+      for (const key of keys) heldKeys.add(key);
+    },
+    setWheelsVisible(visible) {
+      for (const wheel of roverModel.wheels) wheel.group.visible = visible;
+    },
+    setWheelVisible(index, visible) {
+      if (roverModel.wheels[index]) roverModel.wheels[index].group.visible = visible;
+    },
+    setExposure(value) { renderer.toneMappingExposure = value; },
+    setStreamRadius(radius) {
+      lunarWorld.radius = Math.max(1, Math.min(6, Math.round(radius)));
+      lunarWorld.center = null;
+      const p = chassis.translation();
+      lunarWorld.updateAround(p.x, p.z, physicsWorld);
+    },
+    setShadowExtent(extent) {
+      const size = Math.max(8, extent);
+      for (const key of ['left', 'right', 'top', 'bottom']) sun.shadow.camera[key] = (key === 'left' || key === 'bottom') ? -size : size;
+      sun.shadow.camera.far = Math.max(150, size * 2.5);
+      sun.shadow.camera.updateProjectionMatrix();
+    },
+    setSuspensionMode(mode) { applyMode(mode); refreshSuspensionSetup(vehicle); },
+    state() {
+      const p = chassis.translation();
+      const v = chassis.linvel();
+      return {
+        position: { x: p.x, y: p.y, z: p.z },
+        speedKmh: Math.hypot(v.x, v.z) * 3.6,
+        wheels: vehicle.wheels.map(wheel => ({
+          index: wheel.meta.index,
+          suspensionLength: wheel.suspensionLength,
+          normalLoad: wheel.normalLoad,
+          steerAngle: wheel.steerAngle,
+        })),
+      };
+    },
+    wait(milliseconds) { return new Promise(resolve => setTimeout(resolve, milliseconds)); },
+  };
 }
 
 function connectControls() {
@@ -573,6 +677,7 @@ async function start() {
       console.warn('Moon ground texture failed to load:', error);
     }
     resetWorld();
+    installPhotoMode();
   } catch (error) {
     console.error(error);
     stateReadout.textContent = 'ENGINE ERROR · CHECK LOCAL FILES';
