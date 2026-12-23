@@ -21,14 +21,21 @@ function makeWorld(heightAt = () => 0, seed = 'drivetrain-test') {
   return { world, terrain, chassis, vehicle, startY };
 }
 
-// 1. Flat 0 -> 30 km/h acceleration. The rating is 25 kW / 700 Nm total,
-//    so this is a long, traction-monitored pull rather than a drag launch.
+// 1. Flat 0 -> 30 km/h acceleration from the 5 kW power-only drivetrain.
+//    Torque is P / omega; there is no wheel-torque, wheel-speed or traction-control cap.
 const accel = makeWorld();
+accel.vehicle.captureTrace = true;
 let t30 = null;
-const accelStats = { steps: 0, rearSlip: 0, maxRearSlip: 0, rearN: 0, frontN: 0, driveForce: 0, rearLateral: 0, maxUtil: 0 };
+const accelStats = { steps: 0, rearSlip: 0, maxRearSlip: 0, rearN: 0, frontN: 0, driveForce: 0, rearLateral: 0, maxUtil: 0, maxWheelPower: 0 };
 for (let i = 0; i < 20 * 240; i++) {
   stepVehiclePhysics(THREE, RAPIER, accel.world, accel.chassis, accel.vehicle,
     { throttle: 1, brake: false }, dt, 0);
+  let stepWheelPower = 0;
+  for (const wheel of accel.vehicle.wheels) {
+    const entry = accel.vehicle.lastTrace?.find(item => item.index === wheel.meta.index);
+    if (entry) stepWheelPower += entry.motorTorque * wheel.angularVelocity;
+  }
+  accelStats.maxWheelPower = Math.max(accelStats.maxWheelPower, stepWheelPower);
   accel.world.step();
   const p = accel.chassis.translation();
   accel.terrain.updateAround(p.x, p.z, accel.world);
@@ -60,6 +67,7 @@ const accelResult = {
   frontNormalLoadN: Math.round(accelStats.frontN / accelStats.steps),
   rearNormalLoadN: Math.round(accelStats.rearN / accelStats.steps),
   driveForceN: Math.round(accelStats.driveForce / accelStats.steps),
+  maxWheelPowerW: Math.round(accelStats.maxWheelPower),
   maxFrictionUtilization: +accelStats.maxUtil.toFixed(2),
 };
 
@@ -140,9 +148,13 @@ const cornerResult = {
 const checks = {
   acceleratesTo30Realistically: t30 !== null && t30 > 8 && t30 < 18,
   rearStaysPlantedUnderPower: accelResult.rearNormalLoadN > 1150 && accelResult.rearNormalLoadN > accelResult.frontNormalLoadN,
-  rearSlipControlledNotSaturated: accelResult.averageRearSlipRatio >= 0
+  rearSlipNotSaturated: accelResult.averageRearSlipRatio >= 0
     && accelResult.averageRearSlipRatio < 0.12 && accelResult.maxRearSlipRatio < 0.35,
-  driveForceMatchesRatedTorque: accelResult.driveForceN > 1400 && accelResult.driveForceN < 1700,
+  powerOnlyDrivetrain: !['maxTotalWheelTorque', 'maxWheelAngularSpeed', 'maxSpeed',
+    'tractionControlThreshold'].some(key => key in VEHICLE_CONFIG),
+  noRockReactionCap: !('rockReactionCap' in VEHICLE_CONFIG),
+  wheelPowerRespectsRating: accelResult.maxWheelPowerW > VEHICLE_CONFIG.maxDrivePower * 0.5
+    && accelResult.maxWheelPowerW <= VEHICLE_CONFIG.maxDrivePower * 1.03,
   frictionCircleRespected: accelResult.maxFrictionUtilization <= 1.02
     && climbResult.maxFrictionUtilization <= 1.02,
   climbsSlopeSteadily: climbResult.heightGained > 1.0 && climbResult.speedKmh > 5,
@@ -159,20 +171,13 @@ console.log(JSON.stringify({
   drivetrain: {
     frontDriveShare: VEHICLE_CONFIG.frontDriveShare,
     rearDriveShare: 1 - VEHICLE_CONFIG.frontDriveShare,
-    maxTotalWheelTorque: VEHICLE_CONFIG.maxTotalWheelTorque,
     maxDrivePower: VEHICLE_CONFIG.maxDrivePower,
     nominalHorsepower: +(VEHICLE_CONFIG.maxDrivePower / 745.7).toFixed(1),
-    baseSpeedKmh: +(VEHICLE_CONFIG.maxDrivePower / VEHICLE_CONFIG.maxTotalWheelTorque
-      * VEHICLE_CONFIG.wheelRadius * 3.6).toFixed(1),
-    calculatedWheelForceN: +(VEHICLE_CONFIG.maxTotalWheelTorque / VEHICLE_CONFIG.wheelRadius).toFixed(0),
-    nominalAccelerationMs2: +(VEHICLE_CONFIG.maxTotalWheelTorque / VEHICLE_CONFIG.wheelRadius
-      / VEHICLE_CONFIG.mass).toFixed(2),
+    powerPerWheelW: +(VEHICLE_CONFIG.maxDrivePower / 4).toFixed(0),
+    maxWheelTorqueCap: VEHICLE_CONFIG.maxTotalWheelTorque ?? null,
+    maxWheelSpeedCap: VEHICLE_CONFIG.maxWheelAngularSpeed ?? null,
+    tractionControl: 'none',
     tirePeakSlipRatio: VEHICLE_CONFIG.tirePeakSlipRatio,
-    tractionControl: {
-      threshold: VEHICLE_CONFIG.tractionControlThreshold,
-      range: VEHICLE_CONFIG.tractionControlRange,
-      min: VEHICLE_CONFIG.tractionControlMin,
-    },
   },
 }, null, 2));
 process.exit(pass ? 0 : 1);

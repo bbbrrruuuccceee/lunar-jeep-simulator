@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=10.55';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=10.56';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.94, index: 0 },
@@ -604,7 +604,6 @@ export const VEHICLE_CONFIG = {
   bumpStopTravelFraction: 0.75, bumpRate: 10000, bumpDamping: 80000,
   bumpDampingHighSpeedStart: 3.0, bumpDampingHighSpeedEnd: 3.8,
   maxWheelLoadFactor: 150.0,
-  rockReactionCap: 520, maxWheelAngularSpeed: 70,
   connectionY: -0.06, restLength: 0.65,
   springRate: 5800, springPreload: 400,
   emDamper: {
@@ -619,7 +618,7 @@ export const VEHICLE_CONFIG = {
   },
   antiRollFront: 6000, antiRollRear: 16000,
   antiRollDampingFront: 800, antiRollDampingRear: 1400,
-  maxAngularSpeed: 3.0, angularDamping: 0.35,
+  angularDamping: 0.35,
   // Peak lateral friction 2.20 (deep-tread off-road tire on compacted lunar
   // regolith: tan(35 deg) base ~0.70 + aggressive tread interlock ~1.50);
   // longitudinal friction remains 1.40 for the drive/brake force envelope.
@@ -630,18 +629,15 @@ export const VEHICLE_CONFIG = {
   tirePeakSlipRatio: 0.12, tirePeakSlipAngle: 0.10, tireCurveShape: 1.5,
   lateralRelaxationHz: 65, minSteerFraction: 0.01,
   frontDriveShare: 0.40,
-  tractionControlThreshold: 0.12, tractionControlRange: 0.15,
-  tractionControlMin: 0.15,
   steeringTaperStart: 14, steeringTaperEnd: 28, steeringTaperAmount: 0.55,
   pneumaticTrail: 0.075, casterTrail: 0.035,
-  steeringAssistStiffness: 3600, steeringAssistDamping: 50, steeringInertia: 0.22,
-  // Fixed drivetrain rating: 25 kW (33.5 hp) total mechanical power and
-  // 700 Nm total wheel torque. The 40/60 front/rear split gives 280 Nm to
-  // the front axle and 420 Nm to the rear axle at low speed. Above the
-  // 35.7 rad/s base speed (56.6 km/h) the motors hold exactly 25 kW, so
-  // torque falls as power/speed. No grade-dependent boost or synthetic
-  // speed taper is applied.
-  maxTotalWheelTorque: 700, maxDrivePower: 25000, maxBrakeTorque: 800, maxSteerAngle: 0.68,
+  steeringAssistStiffness: 4000, steeringAssistDamping: 50, steeringInertia: 0.22,
+  // The only drivetrain rating is total mechanical power. The 40/60 split
+  // gives 40% of that power to the front axle and 60% to the rear axle.
+  // Wheel torque is always P / omega, with no separate wheel-torque ceiling
+  // and no wheel-speed cap. Low-speed force is therefore limited by tire
+  // grip, and top speed is whatever power and the physical resistances allow.
+  maxDrivePower: 5000, maxBrakeTorque: 800, maxSteerAngle: 0.68,
 };
 
 // Suspension presets. Earth mode scales spring, damping, bump-stop and
@@ -831,7 +827,9 @@ export function vehicleSpawnHeight(heightAt, x, z) {
 export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
   const chassis = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic().setTranslation(0, startY, 0)
-      .setLinearDamping(0.035).setAngularDamping(VEHICLE_CONFIG.angularDamping).setCanSleep(false),
+      // No aerodynamic drag: the Moon has no atmosphere. Top speed is set
+      // only by available power and the physical rolling/tire losses.
+      .setLinearDamping(0).setAngularDamping(VEHICLE_CONFIG.angularDamping).setCanSleep(false),
   );
   // The rounded structural tub matches the visible body envelope: its bottom
   // is the body sill/floor, not a hidden box hanging below the skid plate.
@@ -1181,27 +1179,17 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     const tractionForward = forward.clone().addScaledVector(normal, -forward.dot(normal)).normalize();
     const tractionSide = normal.clone().cross(tractionForward).normalize();
     const vLong = velocity.dot(tractionForward), vSide = velocity.dot(tractionSide);
-    // Balanced 40/60 AWD split with the same fixed motor rating on each axle:
-    // constant peak torque up to the base speed, then constant peak power.
-    // Traction control trims torque when measured slip exceeds the tire peak.
+    // Balanced 40/60 AWD split. Each axle gets its share of the same power
+    // rating and solves torque directly from P / omega. There is no torque
+    // cap, no wheel-speed cap and no slip-control torque trimming.
     const driveShare = front
       ? VEHICLE_CONFIG.frontDriveShare
       : 1 - VEHICLE_CONFIG.frontDriveShare;
-    const commandedTorque = controls.throttle * VEHICLE_CONFIG.maxTotalWheelTorque
-      * driveShare * 0.5;
     const motorPower = VEHICLE_CONFIG.maxDrivePower * driveShare / 2;
+    // Pure power-limited motor: torque follows P / omega, with no separate
+    // wheel-torque ceiling. At zero speed the model is traction-limited.
     const powerTorque = motorPower / Math.max(Math.abs(wheel.angularVelocity), 1e-4);
-    let torqueDemand = Math.sign(commandedTorque)
-      * Math.min(Math.abs(commandedTorque), powerTorque);
-    const priorSlip = Math.abs(wheel.slipRatio ?? 0);
-    if (controls.throttle > 0.02 && priorSlip > VEHICLE_CONFIG.tractionControlThreshold) {
-      const tc = clamp(
-        1 - (priorSlip - VEHICLE_CONFIG.tractionControlThreshold)
-          / VEHICLE_CONFIG.tractionControlRange,
-        VEHICLE_CONFIG.tractionControlMin, 1,
-      );
-      torqueDemand *= tc;
-    }
+    let torqueDemand = controls.throttle * powerTorque;
     const lateralLimit = VEHICLE_CONFIG.tireMu * normalForce;
     const longitudinalLimit = VEHICLE_CONFIG.tireLongitudinalMu * normalForce;
     const radius = VEHICLE_CONFIG.wheelRadius;
@@ -1258,7 +1246,6 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     const solveWheelSpeed = () => {
       const residualAt = (omega) => wheelInertia * (omega - wheel.angularVelocity) / dt
         - wheelTorque + evaluateTire(omega).fx * radius;
-      const maxOmega = VEHICLE_CONFIG.maxWheelAngularSpeed;
       let previousKappa = -2.0;
       let previousResidual = residualAt((vLong + previousKappa * vRef) / radius);
       let bestKappa = null;
@@ -1282,9 +1269,9 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
         previousResidual = residual;
       }
       if (bestKappa === null) {
-        return clamp(wheel.angularVelocity + dt * wheelTorque / wheelInertia, -maxOmega, maxOmega);
+        return wheel.angularVelocity + dt * wheelTorque / wheelInertia;
       }
-      return clamp((vLong + bestKappa * vRef) / radius, -maxOmega, maxOmega);
+      return (vLong + bestKappa * vRef) / radius;
     };
     let nextOmega = solveWheelSpeed();
     if (controls.brake && wheel.angularVelocity * nextOmega < 0) nextOmega = 0;
@@ -1318,8 +1305,6 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
       for (const [rockBody, contact] of rockContacts) {
         const share = contact.count / hits.length;
         const reaction = up.clone().multiplyScalar(-normalForce * share).addScaledVector(tireForce, -share);
-        const cap = VEHICLE_CONFIG.rockReactionCap;
-        if (reaction.length() > cap) reaction.setLength(cap);
         contact.point.multiplyScalar(1 / contact.count);
         rockBody.addForceAtPoint(v3(reaction), v3(contact.point), true);
       }
@@ -1365,16 +1350,6 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     chassis.addForceAtPoint(v3(up.clone().multiplyScalar(-antiRollForce)), v3(b.hardpoint), true);
   }
   vehicle.lastAntiRoll = antiRollLog;
-  // Safety limits for rare bad contacts: stop a single impulse from spinning
-  // the chassis up into an unrecoverable roll/pitch, and cap upward speed.
-  const angular = chassis.angvel();
-  const angularSpeed = Math.hypot(angular.x, angular.y, angular.z);
-  if (angularSpeed > VEHICLE_CONFIG.maxAngularSpeed) {
-    const scale = VEHICLE_CONFIG.maxAngularSpeed / angularSpeed;
-    chassis.setAngvel({ x: angular.x * scale, y: angular.y * scale, z: angular.z * scale }, true);
-  }
-  const linear = chassis.linvel();
-  if (linear.y > 4.0) chassis.setLinvel({ x: linear.x, y: 4.0, z: linear.z }, true);
   // Static brake hold: once the vehicle has effectively stopped, lock it
   // completely instead of letting tire/suspension integration creep at a few
   // millimetres per second.

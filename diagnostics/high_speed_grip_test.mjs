@@ -37,14 +37,17 @@ function run({ v0, steer, seconds, stones = false }) {
   chassis.setLinvel({ x: v0, y: 0, z: 0 }, true);
   for (const wheel of vehicle.wheels) wheel.angularVelocity = v0 / VEHICLE_CONFIG.wheelRadius;
   let maxRoll = 0, maxPitch = 0, minSpeed = Infinity, maxSlip = 0;
-  let frontContactSteps = 0, totalSteps = 0;
-  const startX = chassis.translation().x;
+  let frontContactSteps = 0, totalSteps = 0, pathDistance = 0;
+  let previous = chassis.translation();
+  const startX = previous.x;
   for (let step = 0; step < seconds * 240; step++) {
     const t = step / 240;
     stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle,
       { throttle: 1, brake: false }, dt, t > 0.6 ? steer : 0);
     world.step();
     const p = chassis.translation();
+    pathDistance += Math.hypot(p.x - previous.x, p.z - previous.z);
+    previous = { x: p.x, z: p.z };
     terrain.updateAround(p.x, p.z, world);
     const v = chassis.linvel();
     minSpeed = Math.min(minSpeed, Math.hypot(v.x, v.z));
@@ -67,6 +70,7 @@ function run({ v0, steer, seconds, stones = false }) {
     endKmh: +(Math.hypot(v.x, v.z) * 3.6).toFixed(1),
     minSpeedKmh: +(minSpeed * 3.6).toFixed(1),
     distance: +(p.x - startX).toFixed(1),
+    pathDistance: +pathDistance.toFixed(1),
     maxRollDeg: +(maxRoll * 180 / Math.PI).toFixed(2),
     maxPitchDeg: +(maxPitch * 180 / Math.PI).toFixed(2),
     maxSlipAngle: +maxSlip.toFixed(3),
@@ -91,7 +95,7 @@ const flatPass = flatRuns.every(r => r.maxRollDeg < 8 && r.maxPitchDeg < 8
 const stonePass = stoneRuns.every(r => r.maxRollDeg < 15 && r.maxPitchDeg < 15
   && r.maxSlipAngle < 1.6 && r.minSpeedKmh > r.startKmh * 0.75
   && r.frontContactFraction > 0.5
-  && r.distance > r.startKmh / 3.6 * 5 * 0.75);
+  && r.pathDistance > r.startKmh / 3.6 * 5 * 0.75);
 console.log(JSON.stringify({
   pass: flatPass && stonePass,
   checks: { flatFamilyStable: flatPass, stoneFamilyStable: stonePass },

@@ -1,6 +1,6 @@
 # Lunar Jeep · Blue Scrambler SRT
 
-**V10.55** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 25 kW / 700 N·m constant-power drivetrain, a true double-wishbone suspension, streaming procedural terrain and a five-layer pile of 445 individually simulated stones.
+**V10.56** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, streaming procedural terrain and a five-layer pile of 445 individually simulated stones.
 
 ![Lunar Jeep on the lunar test pad](media/rover-hero.jpg)
 
@@ -81,12 +81,12 @@ The test track is part of the terrain height function and the Rapier collision m
 
 ## Drivetrain and acceleration
 
-- Fixed rating: **25 kW (33.5 hp)** total mechanical power and **700 N·m** total wheel torque.
-- 40/60 front/rear split: 280 N·m front axle and 420 N·m rear axle (140/210 N·m per wheel).
-- Constant peak torque to the 35.7 rad/s base speed (56.6 km/h), then exactly 25 kW above it, so wheel torque follows power/speed.
-- There is no grade-dependent torque boost and no synthetic high-speed torque taper.
-- Nominal low-speed acceleration from the rating: 700 / 0.44 / 2000 = 0.80 m/s².
-- Measured 0–30 km/h: 13.98 s with about 1562 N average drive force and 0.016 average rear slip.
+- The **only drivetrain rating is 5 kW (6.7 hp) of total mechanical power**. The four wheel motors are 1.25 kW each, with the existing 40/60 front/rear split (2 kW front axle, 3 kW rear axle).
+- Wheel torque is calculated as **P / ω** at each wheel. There is no wheel-torque ceiling, no wheel-speed cap, no torque trim, no grade boost and no synthetic speed taper.
+- At a standstill the power-only model is limited by tire grip rather than by a torque specification, so full throttle can spin the wheels.
+- No linear drag is applied: the Moon has no atmosphere. Speed is not hard-capped; on a flat surface the rover reaches about 59 km/h after 60 s and is still accelerating as power permits.
+- Measured 0–30 km/h: **15.35 s**, average drive force about 949 N, with the total measured wheel power staying at about the 5 kW rating.
+- A 30% slope gains 3.15 m in 5 s and exits at 11.8 km/h.
 
 ## Diagnostics
 
@@ -107,6 +107,15 @@ The full 16-test set:
 The terrain structural audit is `terrain_audit.mjs`; the suspension connection audit checks that the rendered wishbone, coilover and shock-tower endpoints match the kinematic hardpoints to floating-point tolerance.
 
 ## Version history (newest first)
+
+### V10.56 power-only drivetrain, no torque or speed caps
+
+- Removed the fixed 700 N·m wheel-torque rating. The drivetrain now has one free parameter: 5 kW total mechanical power (four 1.25 kW wheel motors), distributed 40/60 front/rear. Wheel torque is always P / ω.
+- Removed the wheel-speed cap, the chassis angular-speed cap, the vertical-speed cap, the traction-control torque trim and the rock-reaction force cap. Removed linear chassis drag entirely; the Moon has no air, so speed is no longer capped by a drag term.
+- Low-speed force is set by tire grip, and above that by the 5 kW power limit. On a flat surface the rover reaches about 59 km/h after 60 s and continues to accelerate.
+- Measured 0–30 km/h is 15.35 s with about 949 N average drive force and about the 5 kW measured wheel power. The 30% slope gains 3.15 m in 5 s at 11.8 km/h exit speed.
+- Steering assist is raised to 4000 N·m/rad to retain full-lock authority with the lower front-axle load transfer. Suspension force/travel guards and brake torque remain as structural/actuator limits.
+- Diagnostics updated: the drivetrain test checks that no torque, speed, traction-control or rock-force cap exists and verifies the power limit; the high-speed test now measures path distance rather than x displacement when a stone impact yaws the rover. All 16 tests pass.
 
 ### V10.55 README image set, newest-first history and photo mode
 

@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=10.55';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=10.56';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -13,9 +13,9 @@ import {
   RolloverRecovery,
   setSuspensionMode,
   refreshSuspensionSetup,
-} from './vehicle.js?v=10.55';
-import { RoverCamera } from './camera.js?v=10.55';
-import { loadMoonRock } from './rockModel.js?v=10.55';
+} from './vehicle.js?v=10.56';
+import { RoverCamera } from './camera.js?v=10.56';
+import { loadMoonRock } from './rockModel.js?v=10.56';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
