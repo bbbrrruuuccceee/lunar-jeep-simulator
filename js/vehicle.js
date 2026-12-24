@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=11.1';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=12.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -646,14 +646,41 @@ export function createApolloVehicleVisual(THREE, scene) {
   apolloDish.needsUpdate = true;
   const tube = (a, b, radius, mat = apolloMetal) => beam(THREE, rover, a, b, radius, mat);
 
+  // Keep the shared, physically driven double-wishbone hardware visible:
+  // these are the same arm/coilover meshes the suspension solver animates.
+  // Only the Scrambler body and its body-specific mounting brackets go away.
+  for (const part of rover.userData.suspension ?? []) {
+    const materials = {
+      coil: apolloSpring,
+      damperBody: apolloDark,
+      damperRod: apolloMetal,
+      lowerArmFront: apolloMetal,
+      lowerArmRear: apolloMetal,
+      upperArm: apolloMetal,
+      upperArmRear: apolloMetal,
+      upright: apolloDark,
+      hubSpindle: apolloMetal,
+      lowerMount: apolloMetal,
+      lowerBallJoint: apolloMetal,
+      upperBallJoint: apolloDark,
+      springSeatBottom: apolloGold,
+      springSeatTop: apolloGold,
+    };
+    for (const [name, mat] of Object.entries(materials)) {
+      if (part[name]?.isMesh) part[name].material = mat;
+    }
+  }
   const wheelGroups = new Set(wheels.map(wheel => wheel.group));
-  // The Apollo uses a different visible suspension, so remove every
-  // Scrambler wishbone/coilover/mount mesh and keep only the wheel groups.
+  const suspensionObjects = new Set();
+  for (const part of rover.userData.suspension ?? []) {
+    for (const value of Object.values(part)) {
+      if (value?.isObject3D) suspensionObjects.add(value);
+    }
+  }
   for (const child of [...rover.children]) {
-    if (wheelGroups.has(child)) continue;
+    if (wheelGroups.has(child) || suspensionObjects.has(child)) continue;
     rover.remove(child);
   }
-  rover.userData.suspension = [];
 
   // Wire-mesh wheels: two wire side hoops, radial wire spokes and crossed
   // tread wires around the outer circumference.
@@ -725,48 +752,44 @@ export function createApolloVehicleVisual(THREE, scene) {
     tube(V(x, 0.03, 0.52), V(x, 0.11, 0.24), 0.022);
     tube(V(x, 0.11, -0.24), V(x, 0.11, 0.24), 0.022);
   }
-  // Apollo's visible suspension is a simple independent strut + lower arm,
-  // not the Scrambler's double wishbone. The physics remains identical.
-  const apolloSuspension = [];
+  // Body-specific tubular towers and crossmembers for the shared double
+  // wishbone. The arms/coilovers themselves are the actual solver-driven
+  // meshes; these tubes only attach their inner pivots to the Apollo frame.
   for (const axleX of [1.5, -1.5]) {
-    tube(V(axleX, 0.46, -0.48), V(axleX, 0.46, 0.48), 0.026);
+    const axleMeta = WHEEL_LAYOUT.find(wheel => wheel.x === axleX && wheel.z > 0);
+    const rest = suspensionKinematics(axleMeta, VEHICLE_CONFIG.restLength);
+    tube(V(axleX, rest.upperInnerFront.y, -0.20),
+      V(axleX, rest.upperInnerFront.y, 0.20), 0.026);
+    tube(V(rest.shockTop.x, rest.shockTop.y, -0.52),
+      V(rest.shockTop.x, rest.shockTop.y, 0.52), 0.028);
   }
   for (const wheel of WHEEL_LAYOUT) {
     const side = Math.sign(wheel.z);
-    const pivot = V(wheel.x, 0.10, side * 0.24);
-    const top = V(wheel.x, 0.46, side * 0.48);
-    tube(V(wheel.x, 0.03, side * 0.52), top, 0.030);
-    const mount = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.12), apolloDark);
-    mount.position.copy(top); mount.castShadow = true; rover.add(mount);
-    const bushing = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), apolloMetal);
-    bushing.position.copy(pivot); bushing.castShadow = true; rover.add(bushing);
+    const rest = suspensionKinematics(wheel, VEHICLE_CONFIG.restLength);
+    const upperY = rest.upperInnerFront.y;
+    tube(V(wheel.x - 0.17, upperY, side * 0.20),
+      V(wheel.x + 0.17, upperY, side * 0.20), 0.025);
+    for (const x of [wheel.x - 0.16, wheel.x + 0.16]) {
+      tube(V(x, 0.11, side * 0.24), V(x, upperY, side * 0.20), 0.022);
+    }
+    for (const p of [
+      rest.lowerInnerFront, rest.lowerInnerRear,
+      rest.upperInnerFront, rest.upperInnerRear,
+    ]) {
+      const bushing = new THREE.Mesh(
+        new THREE.SphereGeometry(0.034, 10, 8), apolloMetal,
+      );
+      bushing.position.set(p.x, p.y, p.z);
+      bushing.castShadow = true; rover.add(bushing);
+    }
+    const coilMount = new THREE.Mesh(
+      new THREE.BoxGeometry(0.10, 0.055, 0.090), apolloDark,
+    );
+    coilMount.position.set(rest.shockTop.x, rest.shockTop.y, rest.shockTop.z);
+    coilMount.castShadow = true; rover.add(coilMount);
+    tube(V(rest.shockTop.x, 0.03, side * 0.52),
+      V(rest.shockTop.x, rest.shockTop.y, side * 0.48), 0.024);
   }
-  const unitCylinder = new THREE.CylinderGeometry(1, 1, 1, 10);
-  const springPoints = [];
-  for (let i = 0; i <= 84; i++) {
-    const t = i / 84, angle = t * Math.PI * 2 * 9;
-    springPoints.push(new THREE.Vector3(
-      Math.cos(angle) * 0.058, t - 0.5, Math.sin(angle) * 0.058,
-    ));
-  }
-  const springGeometry = new THREE.TubeGeometry(
-    new THREE.CatmullRomCurve3(springPoints), 150, 0.0075, 6, false,
-  );
-  for (const wheel of WHEEL_LAYOUT) {
-    const side = Math.sign(wheel.z);
-    const pivot = V(wheel.x, 0.10, side * 0.24);
-    const top = V(wheel.x, 0.46, side * 0.48);
-    const arm = new THREE.Mesh(unitCylinder, apolloMetal);
-    arm.scale.set(0.030, 1, 0.030); arm.castShadow = true; arm.receiveShadow = true;
-    rover.add(arm);
-    const strut = new THREE.Mesh(unitCylinder, apolloDark);
-    strut.scale.set(0.027, 1, 0.027); strut.castShadow = true; strut.receiveShadow = true;
-    rover.add(strut);
-    const spring = new THREE.Mesh(springGeometry, apolloSpring);
-    spring.castShadow = true; spring.receiveShadow = true; rover.add(spring);
-    apolloSuspension.push({ wheel, arm, strut, spring, pivot, top });
-  }
-  rover.userData.apolloSuspension = apolloSuspension;
   const deck = new THREE.Mesh(
     new THREE.BoxGeometry(2.72, 0.045, 0.98), apolloDark,
   );
@@ -1720,14 +1743,6 @@ export function refreshVehicle(THREE, model, chassis, vehicle, steerAngle, steer
       seat.scale.set(0.082, 0.022, 0.082);
     }
     part.lowerMount.position.set(kin.shockBottom.x, kin.shockBottom.y, kin.shockBottom.z);
-  }
-  for (const part of model.rover.userData.apolloSuspension ?? []) {
-    const state = vehicle.wheels[part.wheel.index];
-    const kin = suspensionKinematics(part.wheel, state.suspensionLength);
-    const hub = vec(kin.hub);
-    setBeamBetween(THREE, part.arm, part.pivot, hub);
-    setBeamBetween(THREE, part.strut, hub, part.top);
-    setBeamBetween(THREE, part.spring, hub, part.top);
   }
 }
 

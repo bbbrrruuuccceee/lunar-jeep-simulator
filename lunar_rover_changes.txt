@@ -1,9 +1,9 @@
 Lunar Rover Simulator — Change Summary
 =====================================
-Current version: V11.1 (lunar_rover_v11_1_apollo_strut_suspension)
+Current version: V12.0 (lunar_rover_v12_0_two_vehicles)
 Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
 Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
-Browser cache-busting version: ?v=11.1
+Browser cache-busting version: ?v=12.0
 
 PHYSICS
 -------
@@ -105,6 +105,14 @@ VISUALS
   lower arm per wheel on tubular towers. The physical double-wishbone
   suspension and all forces are unchanged; the visual links follow the wheel
   hub each frame.
+- Corrected for V11.2: removed that Apollo-only strut visual. Apollo now shows
+  the same shared double-wishbone arms/uprights/coilovers as the physics; the
+  only extra geometry is the tubular mounting structure for the chassis.
+- V12.0 two independent physical rovers: the selector now activates a second
+  Rapier chassis/vehicle with its own wheels, suspension state, position,
+  velocity, steering and reset history. Inactive vehicle is disabled/frozen at
+  its own location. Both use the same universal double-wishbone and tire/
+  drivetrain model; no per-vehicle physics code or values were added.
 - Front belly panel, simple tube lower/upper A-arms, knuckles, hubs, coilovers,
   chassis braces and rear crossmember retained. No tie rods or A-arm plates.
 
@@ -134,7 +142,7 @@ RECORD / REPLAY
 README / IMAGES
 ---------------
 - README.txt is replaced by README.md so GitHub renders Markdown and images.
-  The full version history is newest-first (currently V11.1 down to V7.1).
+  The full version history is newest-first (currently V12.0 down to V7.1).
 - media/ contains generated captures: rover hero, front suspension detail with
   the wheel removed, suspension working on the wave section, the 148 m
   test-track elevation profile, a 3D track overview and the 445-stone pile.
@@ -148,10 +156,10 @@ BUILD / UI
 - Project license: Apache License 2.0, copyright 2026 ASDFGhost. Added the full
   LICENSE text, a License section in README.md, and package.json author/license
   metadata.
-- Version text/title/footer updated to V11.1; all local module imports carry
-  ?v=11.1 cache-busting query strings.
+- Version text/title/footer updated to V12.0; all local module imports carry
+  ?v=12.0 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.
-- Tests are in diagnostics/*.mjs. Full suite passes after V11.1:
+- Tests are in diagnostics/*.mjs. Full suite passes after V12.0:
   terrain_audit, vehicle_visual_audit, suspension_connection_audit,
   wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
   drivetrain_traction_test, front_grip_test, high_speed_grip_test,
@@ -162,9 +170,9 @@ BUILD / UI
 BACKUPS
 -------
 - Current version stays uncompressed at:
-  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v11_1_apollo_strut_suspension
+  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v12_0_two_vehicles
 - All previous versions are archived in:
   /Users/bruceyan/Downloads/lunar rover sim/archive
-  (104 archives, maximum-compression .7z / .xz; validated with integrity tests).
+  (105 archives, maximum-compression .7z / .xz; validated with integrity tests).
 - Note: index.html cannot be opened directly via file:// because ES modules and
   fetch of GLB/textures are blocked; use a local HTTP server such as start_local.py.

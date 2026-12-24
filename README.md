@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V11.1** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, two selectable vehicle bodies, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V12.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, two independent physical rovers, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -23,7 +23,7 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 - **Space** — brake
 - **R** — reset the rover upright at the last safe position
 - **C** — switch between Chase and FPV camera
-- **V** — switch between the Scrambler SRT and the Apollo-style LRV body
+- **V** — switch between the Scrambler SRT and the Apollo LRV
 - **G** — switch tire grip between Simulation and Realistic lunar regolith (the HUD button shows the active mode)
 - **Drag** — orbit the Chase camera; in FPV, drag to look around
 - **Record / Replay** — capture and replay a driving segment; Backspace exits replay
@@ -31,18 +31,18 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 
 ## Vehicles
 
-Use the HUD **Vehicle** button or **V** to switch bodies:
+Use the HUD **Vehicle** button or **V** to switch between two separate physical vehicles:
 
-- **Scrambler SRT** — the original dust-grey pickup body.
-- **Apollo LRV** — an Apollo-era lunar roving vehicle: open tubular chassis, wire-mesh wheels, two seats, T-handle controller, gold-foil equipment boxes and the high-gain dish/umbrella antenna.
+- **Scrambler SRT** — the original dust-grey pickup body, parked at the origin.
+- **Apollo LRV** — an Apollo-era lunar roving vehicle, parked 6 m behind the Scrambler: open tubular chassis, wire-mesh wheels, two seats, T-handle controller, gold-foil equipment boxes and the high-gain dish/umbrella antenna.
 
-Switching is visual only. Both bodies are driven by the exact same 2000 kg physical chassis, wheel positions, double-wishbone suspension, tire model, drivetrain, steering and grip modes. The switch does not regenerate terrain, reset the vehicle or change any force.
+Each rover has its own Rapier chassis, four-wheel suspension state, position, velocity, steering and reset history. Switching freezes the current rover and enables the other at its own location; speed, suspension travel and travelled distance are never copied between them. The inactive rover remains parked until it is selected again.
 
-The Apollo body uses a simpler visible strut/lower-arm suspension instead of the Scrambler's visible double wishbones. That is a body-style difference only: the simulated suspension, hardpoints and forces are exactly the same.
+Both rovers use the same universal double-wishbone, tire and drivetrain physics model, and each owns its own instance of those parts. The Apollo has its own tubular body mounts, but its visible suspension is the actual double-wishbone hardware driven by its own physics state.
 
 ![Apollo-style LRV body](media/apollo-lrv.jpg)
 
-*The Apollo LRV body uses the same physical rover as the Scrambler; only the visual shell differs.*
+*The Apollo LRV is a separate physical rover with its own suspension state; this shot was taken after switching to it. The Scrambler remains parked at the origin.*
 
 ## Tire grip modes
 
@@ -176,6 +176,17 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V12.0 two independent physical rovers
+
+- The vehicle selector now switches between two separate physics vehicles instead of swapping body meshes on one shared chassis. Each has its own Rapier chassis, wheel set, suspension state, position, velocity, steering and reset history.
+- The inactive rover is frozen at its own location and re-enabled when selected; its state is preserved and never copied from the active rover. The Apollo starts parked 6 m behind the Scrambler.
+- Both vehicles still use the same universal double-wishbone suspension and tire/drivetrain model. There is no per-vehicle custom physics, and no physics values were changed.
+
+### V11.2 Apollo visual suspension matches the physics again
+
+- Removed the V11.1 Apollo-only visible strut/lower-arm suspension. The Apollo now shows the same shared double-wishbone arms, uprights and coilovers that the suspension solver actually animates.
+- The only Apollo-specific suspension geometry left is the tubular mounting structure that connects those shared parts to its frame; there is no second physical suspension model.
 
 ### V11.1 Apollo strut/lower-arm suspension visual
 
@@ -579,7 +590,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V11.1 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V12.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

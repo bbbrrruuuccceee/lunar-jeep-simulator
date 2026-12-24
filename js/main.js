@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=11.1';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=12.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -16,9 +16,9 @@ import {
   refreshSuspensionSetup,
   getGripMode,
   setGripMode,
-} from './vehicle.js?v=11.1';
-import { RoverCamera } from './camera.js?v=11.1';
-import { loadMoonRock } from './rockModel.js?v=11.1';
+} from './vehicle.js?v=12.0';
+import { RoverCamera } from './camera.js?v=12.0';
+import { loadMoonRock } from './rockModel.js?v=12.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -43,6 +43,7 @@ let seedText = seedInput.value;
 let seed = hashString(seedText);
 let renderer, scene, camera, roverModel, lunarWorld, cameraRig, sun, sunTarget;
 let vehicleModels = null;
+let vehicleRigs = null;
 let vehicleMode = 'scrambler';
 let physicsWorld, chassis, vehicle, dustSystem, lastSafe = { x: 0, z: 0 };
 let moonRockAsset = null;
@@ -58,6 +59,29 @@ let lastRecording = null;
 let replay = null;
 const heldKeys = new Set();
 const rollover = new RolloverRecovery({ THREE, indicator: recoveryIndicator });
+const VEHICLE_SPAWNS = {
+  scrambler: { x: 0, z: 0 },
+  apollo: { x: 0, z: 6 },
+};
+
+function saveActiveRuntime() {
+  const rig = vehicleRigs?.[vehicleMode];
+  if (!rig) return;
+  rig.runtime = {
+    steeringInput, steeringWheelAngle, travelledDistance,
+    lastSafe: { ...lastSafe },
+  };
+}
+
+function loadActiveRuntime() {
+  const rig = vehicleRigs?.[vehicleMode];
+  if (!rig) return;
+  const runtime = rig.runtime;
+  steeringInput = runtime.steeringInput;
+  steeringWheelAngle = runtime.steeringWheelAngle;
+  travelledDistance = runtime.travelledDistance;
+  lastSafe = { ...runtime.lastSafe };
+}
 
 function addStars() {
   const positions = [], colors = [];
@@ -223,14 +247,28 @@ function initializePhysics() {
   if (moonRockAsset) lunarWorld.setRockModel(moonRockAsset.geometry, moonRockAsset.material);
   const terrainInfo = lunarWorld.createSurface(seed, physicsWorld);
   rollover.heightAt = (x, z) => lunarWorld.heightAt(x, z);
-  const startY = vehicleSpawnHeight((x, z) => lunarWorld.heightAt(x, z), 0, 0);
-  ({ chassis, vehicle } = createVehiclePhysics({ RAPIER, world: physicsWorld, startY }));
+  vehicleRigs = {};
+  for (const mode of Object.keys(VEHICLE_SPAWNS)) {
+    const spawn = VEHICLE_SPAWNS[mode];
+    const startY = vehicleSpawnHeight(
+      (x, z) => lunarWorld.heightAt(x, z), spawn.x, spawn.z,
+    );
+    const rig = createVehiclePhysics({ RAPIER, world: physicsWorld, startY });
+    rig.chassis.setTranslation({ x: spawn.x, y: startY, z: spawn.z }, true);
+    rig.runtime = {
+      steeringInput: 0, steeringWheelAngle: 0, travelledDistance: 0,
+      lastSafe: { x: spawn.x, z: spawn.z },
+    };
+    rig.chassis.setEnabled(mode === vehicleMode);
+    vehicleRigs[mode] = rig;
+  }
+  const activeRig = vehicleRigs[vehicleMode];
+  chassis = activeRig.chassis;
+  vehicle = activeRig.vehicle;
   physicsWorld.step(); // build Rapier broadphase before the first suspension ray sample
-  lunarWorld.updateRockPile(0, 0);
-  lastSafe = { x: 0, z: 0 };
-  travelledDistance = 0;
+  lunarWorld.updateRockPile(VEHICLE_SPAWNS[vehicleMode].x, VEHICLE_SPAWNS[vehicleMode].z);
+  loadActiveRuntime();
   accumulator = 0;
-  steeringInput = 0; steeringWheelAngle = 0;
   rollover.reset();
   physicsReady = true;
   stateReadout.textContent = `STREAMED · ${terrainInfo.chunks} CHUNKS · READY`;
@@ -345,7 +383,9 @@ function toggleRecording() {
     replayButton.textContent = `Replay (${duration.toFixed(1)}s)`;
     replayButton.disabled = lastRecording.frames.length === 0;
   } else {
-    recording = { frames: [], start: captureVehicleDynamics() };
+    recording = {
+      frames: [], start: captureVehicleDynamics(), vehicleMode,
+    };
     recordButton.textContent = 'Stop recording';
     replayButton.textContent = 'Replay';
   }
@@ -359,9 +399,17 @@ function startReplay() {
     recording = null;
     recordButton.textContent = 'Record';
   }
-  const pre = { dynamics: captureVehicleDynamics(), camera: captureCameraState() };
+  const pre = {
+    vehicleMode,
+    dynamics: captureVehicleDynamics(),
+    camera: captureCameraState(),
+  };
+  if (rec.vehicleMode !== vehicleMode) applyVehicleMode(rec.vehicleMode);
   replayButton.textContent = 'Replay (Backspace to exit)';
-  replay = { frames: rec.frames, index: 0, start: rec.start, pre, finished: false };
+  replay = {
+    frames: rec.frames, index: 0, start: rec.start, pre, finished: false,
+    vehicleMode: rec.vehicleMode,
+  };
   recordButton.disabled = true;
   restoreVehicleDynamics(rec.start);
   lunarWorld.updateAround(rec.start.position.x, rec.start.position.z, physicsWorld);
@@ -373,6 +421,7 @@ function exitReplay() {
   if (!replay) return;
   const pre = replay.pre;
   replay = null;
+  if (vehicleMode !== pre.vehicleMode) applyVehicleMode(pre.vehicleMode);
   restoreVehicleDynamics(pre.dynamics);
   restoreCameraState(pre.camera);
   lunarWorld.updateAround(pre.dynamics.position.x, pre.dynamics.position.z, physicsWorld);
@@ -518,11 +567,31 @@ function toggleGripMode() {
 
 function applyVehicleMode(mode) {
   if (!vehicleModels || !vehicleModels[mode]) return;
+  const switching = mode !== vehicleMode;
+  if (switching && (recording || replay)) return;
+  if (switching && vehicleRigs && physicsReady) {
+    saveActiveRuntime();
+    const previousRig = vehicleRigs[vehicleMode];
+    const nextRig = vehicleRigs[mode];
+    previousRig.chassis.setEnabled(false);
+    nextRig.chassis.setEnabled(true);
+    nextRig.chassis.wakeUp();
+    nextRig.chassis.resetForces(true);
+    nextRig.chassis.resetTorques(true);
+    chassis = nextRig.chassis;
+    vehicle = nextRig.vehicle;
+    const p = chassis.translation();
+    lunarWorld.updateAround(p.x, p.z, physicsWorld);
+    lunarWorld.updateRockPile(p.x, p.z);
+    accumulator = 0;
+    rollover.reset();
+  }
   for (const [key, model] of Object.entries(vehicleModels)) {
     model.rover.visible = key === mode;
   }
   roverModel = vehicleModels[mode];
   vehicleMode = mode;
+  if (switching && vehicleRigs && physicsReady) loadActiveRuntime();
   vehicleButton.textContent = mode === 'apollo' ? 'Vehicle: Apollo LRV' : 'Vehicle: Scrambler';
   vehicleButton.setAttribute('aria-pressed', String(mode === 'apollo'));
   if (physicsReady && chassis && vehicle) {
@@ -532,7 +601,7 @@ function applyVehicleMode(mode) {
 }
 
 function toggleVehicle() {
-  if (replay) return;
+  if (replay || recording) return;
   applyVehicleMode(vehicleMode === 'apollo' ? 'scrambler' : 'apollo');
 }
 
@@ -642,6 +711,15 @@ function installPhotoMode() {
         })),
         gripMode,
         vehicleMode,
+        vehicles: Object.fromEntries(Object.entries(vehicleRigs ?? {}).map(([mode, rig]) => {
+          const rp = rig.chassis.translation();
+          const rv = rig.chassis.linvel();
+          return [mode, {
+            position: { x: rp.x, y: rp.y, z: rp.z },
+            speedKmh: Math.hypot(rv.x, rv.z) * 3.6,
+            wheelSuspension: rig.vehicle.wheels.map(wheel => wheel.suspensionLength),
+          }];
+        })),
         tireMu: VEHICLE_CONFIG.tireMu,
         tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
         rockPile: lunarWorld.getRockPileStatus(),
