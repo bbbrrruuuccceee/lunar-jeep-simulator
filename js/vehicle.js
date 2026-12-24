@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=12.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=13.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -878,16 +878,18 @@ export function createApolloVehicleVisual(THREE, scene) {
   return model;
 }
 
-// Tire grip presets. The active mode is read by the tire model every physics
-// step, so the HUD/key toggle applies immediately without reloading. Only the
-// two friction coefficients change between modes; peak-slip geometry, the
-// friction-circle shape, drive split and suspension behavior stay as-is.
-export const GRIP_MODES = Object.freeze({
-  simulation: Object.freeze({ label: 'SIMULATION', muLat: 2.20, muLong: 1.40 }),
-  realistic: Object.freeze({ label: 'REALISTIC', muLat: 0.55, muLong: 0.55 }),
+// Lunar regolith mechanical properties. These are soil properties (not tire
+// friction coefficients): traction is derived every step from the live wheel
+// load, the live contact patch and Mohr-Coulomb shear strength.
+export const REGOLITH = Object.freeze({
+  bearingModulus: 2.0e6, // N/m^3 pressure-sinkage stiffness
+  cohesion: 900, // Pa
+  frictionAngle: 0.60, // rad, about 34 degrees
+  longitudinalShearDeformation: 0.030, // m
+  lateralShearDeformation: 0.025, // m
+  roughnessScale: 0.055, // m local footprint roughness
+  minContactFraction: 0.18,
 });
-export const DEFAULT_GRIP_MODE = 'simulation';
-let activeGripMode = DEFAULT_GRIP_MODE;
 
 export const VEHICLE_CONFIG = {
   mass: 2000, gravity: 1.625, wheelRadius: 0.44, wheelInertia: 1.65,
@@ -910,13 +912,7 @@ export const VEHICLE_CONFIG = {
   antiRollFront: 6000, antiRollRear: 16000,
   antiRollDampingFront: 800, antiRollDampingRear: 1400,
   angularDamping: 0.35,
-  // Current effective friction values, seeded from the default mode. The HUD
-  // toggle updates these from GRIP_MODES; all tire-force equations read them
-  // on every step.
-  tireMu: GRIP_MODES[DEFAULT_GRIP_MODE].muLat,
-  tireLongitudinalMu: GRIP_MODES[DEFAULT_GRIP_MODE].muLong,
-  longitudinalStiffness: 14000, lateralStiffness: 16000,
-  tirePeakSlipRatio: 0.12, tirePeakSlipAngle: 0.10, tireCurveShape: 1.5,
+  tireWidth: 0.32, tireCurveShape: 1.5,
   lateralRelaxationHz: 65, minSteerFraction: 0.01,
   frontDriveShare: 0.40,
   steeringTaperStart: 14, steeringTaperEnd: 28, steeringTaperAmount: 0.55,
@@ -956,22 +952,6 @@ export const SUSPENSION_MODES = {
     },
   },
 };
-
-export function getGripMode() {
-  return activeGripMode;
-}
-
-export function getGripConfig() {
-  return GRIP_MODES[activeGripMode];
-}
-
-export function setGripMode(mode) {
-  activeGripMode = mode in GRIP_MODES ? mode : DEFAULT_GRIP_MODE;
-  const preset = GRIP_MODES[activeGripMode];
-  VEHICLE_CONFIG.tireMu = preset.muLat;
-  VEHICLE_CONFIG.tireLongitudinalMu = preset.muLong;
-  return preset;
-}
 
 export function setSuspensionMode(mode) {
   const preset = SUSPENSION_MODES[mode] ?? SUSPENSION_MODES.moon;
@@ -1223,6 +1203,7 @@ export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
     const preloadCompression = VEHICLE_CONFIG.springPreload / (rate * rest.coilAxis.y);
     return {
       meta, angularVelocity: 0, rotation: 0, steerAngle: 0, contactPoint: null, contactNormal: null,
+      contactPatch: null,
       suspensionLength: VEHICLE_CONFIG.restLength - staticSuspensionSag(),
       normalLoad: 0, filteredNormal: { x: 0, y: 1, z: 0 },
       initializedContact: false, dustSlip: 0, lateralSlip: 0, slipAngle: 0, slipRatio: 0,
@@ -1252,6 +1233,61 @@ const WHEEL_SLIP_SOLVER_GRID = [
 function smoothstep(lo, hi, x) {
   const t = clamp((x - lo) / (hi - lo), 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+function contactAngleForLoad(normalLoad, width, radius, bearingModulus) {
+  if (!(normalLoad > 1e-6)) return 0;
+  const coefficient = width * radius * radius * bearingModulus;
+  const capacity = theta => coefficient
+    * (Math.sin(theta) - theta * 0.5 - Math.sin(2 * theta) * 0.25);
+  if (capacity(Math.PI / 2) <= normalLoad) return Math.PI / 2;
+  let lo = 0, hi = Math.PI / 2;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) * 0.5;
+    if (capacity(mid) < normalLoad) lo = mid; else hi = mid;
+  }
+  return (lo + hi) * 0.5;
+}
+
+// Rigid-wheel pressure-sinkage contact patch. The normal load and the live
+// terrain contact fraction determine sinkage and geometric contact length;
+// pressure, Mohr-Coulomb shear strength and both traction limits then follow
+// from the actual patch rather than a global friction coefficient.
+function contactPatchForLoad(normalLoad, contactFraction) {
+  const radius = VEHICLE_CONFIG.wheelRadius;
+  const width = VEHICLE_CONFIG.tireWidth;
+  const fraction = clamp(contactFraction, REGOLITH.minContactFraction, 1);
+  if (!(normalLoad > 1e-6)) {
+    return {
+      normalLoad: 0, fraction, sinkage: 0, baseLength: 0, area: 0,
+      contactLength: 0, pressure: 0, shearStrength: 0,
+      longitudinalLimit: 0, lateralLimit: 0, peakRatio: 0.5, peakAngle: 0.7,
+    };
+  }
+  const theta = contactAngleForLoad(
+    normalLoad / fraction, width, radius, REGOLITH.bearingModulus,
+  );
+  const sinkage = radius * (1 - Math.cos(theta));
+  const baseLength = 2 * radius * Math.sin(theta);
+  const area = width * baseLength * fraction;
+  const contactLength = area / width;
+  const pressure = normalLoad / Math.max(area, 1e-9);
+  const tanPhi = Math.tan(REGOLITH.frictionAngle);
+  const shearStrength = REGOLITH.cohesion + pressure * tanPhi;
+  const longitudinalLimit = area * shearStrength;
+  const lateralLimit = area * (REGOLITH.cohesion + pressure * tanPhi);
+  const peakRatio = clamp(
+    REGOLITH.longitudinalShearDeformation / Math.max(contactLength, 1e-4),
+    0.04, 0.5,
+  );
+  const peakAngle = clamp(
+    REGOLITH.lateralShearDeformation / Math.max(contactLength, 1e-4),
+    0.035, 0.7,
+  );
+  return {
+    normalLoad, fraction, sinkage, baseLength, area, contactLength, pressure,
+    shearStrength, longitudinalLimit, lateralLimit, peakRatio, peakAngle,
+  };
 }
 
 export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, controls, dt, steerInput) {
@@ -1358,6 +1394,7 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     if (!hits.length) {
       wheel.normalLoad = 0; wheel.dustSlip = 0; wheel.initializedContact = false;
       wheel.lateralForce = 0; wheel.longitudinalForce = 0;
+      wheel.contactPatch = null;
       wheel.contactPoint = null; wheel.contactNormal = null;
       wheel.suspensionLength = Math.min(
         wheel.droopLengthLimit,
@@ -1388,6 +1425,21 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     let distance = 0;
     for (const hit of hits) { point.add(hit.point); rawNormal.add(hit.normal); distance += hit.toi; }
     point.multiplyScalar(1 / hits.length); rawNormal.normalize(); distance /= hits.length;
+    // Live footprint surface roughness: residuals from the local contact
+    // plane, plus how much of the sampled footprint actually reached terrain.
+    let residualSq = 0;
+    for (const hit of hits) {
+      const residual = (hit.point.x - point.x) * rawNormal.x
+        + (hit.point.y - point.y) * rawNormal.y
+        + (hit.point.z - point.z) * rawNormal.z;
+      residualSq += residual * residual;
+    }
+    const footprintRoughness = Math.sqrt(residualSq / hits.length);
+    const footprintCoverage = hits.length / offsets.length;
+    const contactFraction = clamp(
+      footprintCoverage * Math.exp(-footprintRoughness / REGOLITH.roughnessScale),
+      REGOLITH.minContactFraction, 1,
+    );
     // Suspension distance is measured only along the chassis-local vertical ray.
     // Surface normals are filtered separately and only shape tire traction.
     const rawLength = clamp(distance - VEHICLE_CONFIG.wheelRadius,
@@ -1473,6 +1525,11 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     vehicle.emDamperEnergy.dissipated += Math.max(0, absorbedPower - regeneratedPower) * dt;
     const signedSuspensionForce = clamp(springForce + damperForce, -loadLimit, loadLimit);
     const normalForce = clamp(signedSuspensionForce, 0, loadLimit);
+    const terrainNormalLoad = normalForce * Math.max(0.05, normal.y);
+    const contactPatch = contactPatchForLoad(terrainNormalLoad, contactFraction);
+    contactPatch.roughness = footprintRoughness;
+    contactPatch.coverage = footprintCoverage;
+    wheel.contactPatch = contactPatch;
     wheel.suspensionLength = length; wheel.normalLoad = normalForce;
     wheel.contactPoint = v3(point); wheel.contactNormal = v3(normal); wheel.initializedContact = true;
     suspensionStates[index] = { compression, compressionVelocity, hardpoint: forcePoint, contact: normalForce > 0 };
@@ -1496,8 +1553,8 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     // wheel-torque ceiling. At zero speed the model is traction-limited.
     const powerTorque = motorPower / Math.max(Math.abs(wheel.angularVelocity), 1e-4);
     let torqueDemand = controls.throttle * powerTorque;
-    const lateralLimit = VEHICLE_CONFIG.tireMu * normalForce;
-    const longitudinalLimit = VEHICLE_CONFIG.tireLongitudinalMu * normalForce;
+    const lateralLimit = contactPatch.lateralLimit;
+    const longitudinalLimit = contactPatch.longitudinalLimit;
     const radius = VEHICLE_CONFIG.wheelRadius;
     const peakDriveTorque = longitudinalLimit * radius * 1.05;
     const cappedDrive = Math.sign(torqueDemand) * Math.min(Math.abs(torqueDemand), peakDriveTorque);
@@ -1524,8 +1581,8 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     const vRef = Math.max(Math.abs(vLong), 1.5);
     const slipAngle = Math.atan2(wheel.lateralSlip, vRef);
     const curveC = VEHICLE_CONFIG.tireCurveShape;
-    const peakRatio = VEHICLE_CONFIG.tirePeakSlipRatio;
-    const peakAngle = VEHICLE_CONFIG.tirePeakSlipAngle;
+    const peakRatio = contactPatch.peakRatio;
+    const peakAngle = contactPatch.peakAngle;
     const B_long = Math.tan(Math.PI / (2 * curveC)) / peakRatio;
     const B_lat = Math.tan(Math.PI / (2 * curveC)) / peakAngle;
     const lateralShape = curveC * Math.atan(B_lat * Math.abs(slipAngle));
@@ -1630,6 +1687,7 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
       suspensionForce: v3(up.clone().multiplyScalar(normalForce)),
       tireForce: wheel._tireForce, tireApplicationPoint: v3(point), longitudinalForce: fx, lateralForce: fy,
       slipAngle, slipRatio: wheel.slipRatio, steeringScale, motorTorque, brakeTorque,
+      contactPatch: wheel.contactPatch,
     });
   }
   // Front and rear anti-roll bars are physical torsional couplings between the
@@ -1678,6 +1736,7 @@ export function resetWheelStates(vehicle) {
   }
   for (const wheel of vehicle.wheels) {
     wheel.angularVelocity = 0; wheel.rotation = 0; wheel.steerAngle = 0;
+    wheel.contactPatch = null;
     wheel.suspensionLength = VEHICLE_CONFIG.restLength - staticSuspensionSag();
     wheel.normalLoad = 0; wheel.initializedContact = false; wheel.filteredNormal = { x: 0, y: 1, z: 0 }; wheel.dustSlip = 0;
     wheel.lateralSlip = 0; wheel.slipAngle = 0; wheel.slipRatio = 0;

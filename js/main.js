@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=12.0';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=13.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -14,15 +14,12 @@ import {
   RolloverRecovery,
   setSuspensionMode,
   refreshSuspensionSetup,
-  getGripMode,
-  setGripMode,
-} from './vehicle.js?v=12.0';
-import { RoverCamera } from './camera.js?v=12.0';
-import { loadMoonRock } from './rockModel.js?v=12.0';
+} from './vehicle.js?v=13.0';
+import { RoverCamera } from './camera.js?v=13.0';
+import { loadMoonRock } from './rockModel.js?v=13.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
-let gripMode = getGripMode();
 const viewport = document.querySelector('#viewport');
 const seedInput = document.querySelector('#seed');
 const seedLabel = document.querySelector('#seedLabel');
@@ -34,7 +31,6 @@ const recoveryIndicator = document.querySelector('#recovery');
 const cameraButton = document.querySelector('#cameraToggle');
 const suspensionButton = document.querySelector('#suspensionToggle');
 const vehicleButton = document.querySelector('#vehicleToggle');
-const gripButton = document.querySelector('#gripToggle');
 const recordButton = document.querySelector('#recordButton');
 const replayButton = document.querySelector('#replayButton');
 const resetButton = document.querySelector('#resetVehicle');
@@ -553,18 +549,6 @@ function toggleMode() {
   if (physicsReady) resetVehicleNow();
 }
 
-function applyGripMode(mode) {
-  const preset = setGripMode(mode);
-  gripMode = getGripMode();
-  gripButton.textContent = `GRIP: ${preset.label}`;
-  gripButton.setAttribute('aria-pressed', String(gripMode === 'realistic'));
-}
-
-function toggleGripMode() {
-  if (replay) return;
-  applyGripMode(gripMode === 'realistic' ? 'simulation' : 'realistic');
-}
-
 function applyVehicleMode(mode) {
   if (!vehicleModels || !vehicleModels[mode]) return;
   const switching = mode !== vehicleMode;
@@ -695,7 +679,6 @@ function installPhotoMode() {
       sun.shadow.camera.updateProjectionMatrix();
     },
     setSuspensionMode(mode) { applyMode(mode); refreshSuspensionSetup(vehicle); },
-    setGripMode(mode) { applyGripMode(mode); },
     setVehicle(mode) { applyVehicleMode(mode); },
     state() {
       const p = chassis.translation();
@@ -708,8 +691,8 @@ function installPhotoMode() {
           suspensionLength: wheel.suspensionLength,
           normalLoad: wheel.normalLoad,
           steerAngle: wheel.steerAngle,
+          contactPatch: wheel.contactPatch,
         })),
-        gripMode,
         vehicleMode,
         vehicles: Object.fromEntries(Object.entries(vehicleRigs ?? {}).map(([mode, rig]) => {
           const rp = rig.chassis.translation();
@@ -720,8 +703,6 @@ function installPhotoMode() {
             wheelSuspension: rig.vehicle.wheels.map(wheel => wheel.suspensionLength),
           }];
         })),
-        tireMu: VEHICLE_CONFIG.tireMu,
-        tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
         rockPile: lunarWorld.getRockPileStatus(),
       };
     },
@@ -732,7 +713,6 @@ function installPhotoMode() {
 function connectControls() {
   replayButton.disabled = true;
   applyVehicleMode(vehicleMode);
-  applyGripMode(gripMode);
   document.querySelector('#generate').addEventListener('click', () => {
     if (!replay) resetWorld();
   });
@@ -745,7 +725,6 @@ function connectControls() {
   cameraButton.addEventListener('click', toggleCamera);
   suspensionButton.addEventListener('click', toggleMode);
   vehicleButton.addEventListener('click', toggleVehicle);
-  gripButton.addEventListener('click', toggleGripMode);
   recordButton.addEventListener('click', toggleRecording);
   replayButton.addEventListener('click', startReplay);
   resetButton.addEventListener('click', () => { if (!replay) resetVehicleNow(); });
@@ -779,10 +758,6 @@ function connectControls() {
     }
     if (event.key.toLowerCase() === 'v' && document.activeElement !== seedInput) {
       if (!event.repeat) toggleVehicle();
-      return;
-    }
-    if (event.key.toLowerCase() === 'g' && document.activeElement !== seedInput) {
-      if (!event.repeat) toggleGripMode();
       return;
     }
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault();

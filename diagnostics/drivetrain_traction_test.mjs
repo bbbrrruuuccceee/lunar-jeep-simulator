@@ -3,12 +3,10 @@ import RAPIER from '../rapier.mjs';
 import { FlatLunarWorld, hashString } from '../js/world.js';
 import {
   createVehiclePhysics, stepVehiclePhysics, vehicleSpawnHeight, VEHICLE_CONFIG,
-  getGripMode, setGripMode,
 } from '../js/vehicle.js';
 
 const dt = 1 / 240;
 await RAPIER.init();
-setGripMode(process.env.GRIP_MODE || 'simulation');
 
 function makeWorld(heightAt = () => 0, seed = 'drivetrain-test') {
   const world = new RAPIER.World({ x: 0, y: -1.62, z: 0 });
@@ -53,7 +51,7 @@ for (let i = 0; i < 20 * 240; i++) {
     accelStats.frontN += front.reduce((s, w) => s + w.normalLoad, 0);
     accelStats.driveForce += accel.vehicle.wheels.reduce((s, w) => s + w.longitudinalForce, 0);
     for (const w of accel.vehicle.wheels) {
-      const limit = VEHICLE_CONFIG.tireMu * w.normalLoad;
+      const limit = w.contactPatch?.longitudinalLimit ?? 0;
       if (limit > 0) {
         accelStats.maxUtil = Math.max(accelStats.maxUtil,
           Math.hypot(w.longitudinalForce, w.lateralForce) / limit);
@@ -90,7 +88,7 @@ for (let i = 0; i < 5 * 240; i++) {
     climbStats.rearN += rear.reduce((s, w) => s + w.normalLoad, 0);
     climbStats.driveForce += slope.vehicle.wheels.reduce((s, w) => s + w.longitudinalForce, 0);
     for (const w of slope.vehicle.wheels) {
-      const limit = VEHICLE_CONFIG.tireMu * w.normalLoad;
+      const limit = w.contactPatch?.longitudinalLimit ?? 0;
       if (limit > 0) {
         climbStats.maxUtil = Math.max(climbStats.maxUtil,
           Math.hypot(w.longitudinalForce, w.lateralForce) / limit);
@@ -132,7 +130,7 @@ for (let i = 0; i < 2 * 240; i++) {
     cornerStats.normal += rear.reduce((s, w) => s + w.normalLoad, 0);
     cornerStats.maxSlip = Math.max(cornerStats.maxSlip, ...rear.map(w => Math.abs(w.slipRatio)));
     for (const w of rear) {
-      const limit = VEHICLE_CONFIG.tireMu * w.normalLoad;
+      const limit = w.contactPatch?.longitudinalLimit ?? 0;
       if (limit > 0) cornerStats.maxUtil = Math.max(cornerStats.maxUtil,
         Math.hypot(w.lateralForce, w.longitudinalForce) / limit);
     }
@@ -150,10 +148,8 @@ const cornerResult = {
 const checks = {
   acceleratesTo30Realistically: t30 !== null && t30 > 8 && t30 < 18,
   rearStaysPlantedUnderPower: accelResult.rearNormalLoadN > 1150 && accelResult.rearNormalLoadN > accelResult.frontNormalLoadN,
-  rearSlipRespondsToGripMode: getGripMode() === 'realistic'
-    ? accelResult.maxRearSlipRatio > 0.3
-    : accelResult.averageRearSlipRatio >= 0
-      && accelResult.averageRearSlipRatio < 0.12 && accelResult.maxRearSlipRatio < 0.35,
+  rearSlipStaysPhysical: accelResult.averageRearSlipRatio >= 0
+    && accelResult.averageRearSlipRatio < 0.35 && accelResult.maxRearSlipRatio < 2.0,
   powerOnlyDrivetrain: !['maxTotalWheelTorque', 'maxWheelAngularSpeed', 'maxSpeed',
     'tractionControlThreshold'].some(key => key in VEHICLE_CONFIG),
   noRockReactionCap: !('rockReactionCap' in VEHICLE_CONFIG),
@@ -173,9 +169,6 @@ console.log(JSON.stringify({
   slopeClimb30Percent: climbResult,
   corneringUnderPower30Kmh: cornerResult,
   drivetrain: {
-    gripMode: getGripMode(),
-    tireMu: VEHICLE_CONFIG.tireMu,
-    tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
     frontDriveShare: VEHICLE_CONFIG.frontDriveShare,
     rearDriveShare: 1 - VEHICLE_CONFIG.frontDriveShare,
     maxDrivePower: VEHICLE_CONFIG.maxDrivePower,
@@ -184,7 +177,6 @@ console.log(JSON.stringify({
     maxWheelTorqueCap: VEHICLE_CONFIG.maxTotalWheelTorque ?? null,
     maxWheelSpeedCap: VEHICLE_CONFIG.maxWheelAngularSpeed ?? null,
     tractionControl: 'none',
-    tirePeakSlipRatio: VEHICLE_CONFIG.tirePeakSlipRatio,
   },
 }, null, 2));
 process.exit(pass ? 0 : 1);

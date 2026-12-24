@@ -3,12 +3,10 @@ import RAPIER from '../rapier.mjs';
 import { FlatLunarWorld, hashString } from '../js/world.js';
 import {
   createVehiclePhysics, stepVehiclePhysics, vehicleSpawnHeight, VEHICLE_CONFIG,
-  getGripMode, setGripMode,
 } from '../js/vehicle.js';
 
 const dt = 1 / 240;
 await RAPIER.init();
-setGripMode(process.env.GRIP_MODE || 'simulation');
 
 function run({ kmh, seconds, steerAt }) {
   const v0 = kmh / 3.6;
@@ -66,7 +64,6 @@ const checks = {
 const pass = Object.values(checks).every(Boolean);
 console.log(JSON.stringify({
   pass, checks,
-  gripMode: getGripMode(),
   maxSteerDeg: +maxSteerDeg.toFixed(2),
   fullLockRuns, releaseRun, highSpeedTarget,
 }, null, 2));

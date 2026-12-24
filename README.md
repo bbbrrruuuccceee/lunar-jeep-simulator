@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V12.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, two independent physical rovers, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V13.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, two independent physical rovers, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -24,7 +24,6 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 - **R** — reset the rover upright at the last safe position
 - **C** — switch between Chase and FPV camera
 - **V** — switch between the Scrambler SRT and the Apollo LRV
-- **G** — switch tire grip between Simulation and Realistic lunar regolith (the HUD button shows the active mode)
 - **Drag** — orbit the Chase camera; in FPV, drag to look around
 - **Record / Replay** — capture and replay a driving segment; Backspace exits replay
 - Seed buttons — regenerate the infinite terrain; the 148 m test track is identical for every seed
@@ -44,20 +43,19 @@ Both rovers use the same universal double-wishbone, tire and drivetrain physics 
 
 *The Apollo LRV is a separate physical rover with its own suspension state; this shot was taken after switching to it. The Scrambler remains parked at the origin.*
 
-## Tire grip modes
+## Tire contact and traction
 
-The HUD button and **G** switch the tire friction mode live; no reload or vehicle reset is needed.
+There is no global friction coefficient, `mu*N` limit or Simulation/Realistic grip preset. Every wheel recalculates its traction from the live contact patch each physics step:
 
-| Mode | μ lateral | μ longitudinal |
-| --- | --- | --- |
-| Simulation (default) | 2.20 | 1.40 |
-| Realistic lunar regolith | 0.55 | 0.55 |
+- A pressure-sinkage contact angle is solved from the current wheel load and the lunar-regolith bearing modulus, giving live sinkage, contact length and contact area.
+- The 13 suspension/contact rays also measure the footprint's plane residual roughness and coverage. Rougher terrain reduces the live contact fraction; slopes change the terrain-normal load.
+- Contact pressure and Mohr-Coulomb shear strength follow from the actual patch: `τ = c + p·tan(φ)` with the regolith cohesion and friction angle in `REGOLITH`.
+- The longitudinal and lateral traction limits both come from the live contact area and shear strength. Lateral grip is not a separate fixed coefficient.
+- Peak longitudinal slip ratio and lateral slip angle are derived from the live contact length and the regolith shear-deformation lengths, then feed the existing combined-slip friction circle.
 
-Both presets are declared in `GRIP_MODES` in `js/vehicle.js`. `setGripMode` copies the active pair into the live `VEHICLE_CONFIG` friction fields, and every tire-force evaluation reads those fields on the next physics step. The peak-slip shapes scale with the active limits, the combined-slip friction circle clamps the two forces together, and the 40/60 AWD power-limited torque trim plus the ABS-style brake limit are derived from μ_long·N. The steering self-aligning torque follows the resulting lateral force, so it changes with the selected grip mode as well.
+Changing load transfer, dropping onto a slope, landing after a jump or crossing rough terrain therefore changes the contact patch and both traction limits continuously. Both rovers use this same model, but each has its own independent suspension state.
 
-The HUD starts in **GRIP: SIMULATION** and switches to **GRIP: REALISTIC** on the first click or press of G. The page remains fully usable in either mode; realistic mode simply slides and understeers much more.
-
-Validation: `node diagnostics/grip_modes_test.mjs` checks the two presets, live switching, lateral-force, self-aligning-torque and slip response, friction-circle clamping and traction-limited slip. The traction, front-grip, steering-FFB and high-speed tests accept `GRIP_MODE=simulation` or `GRIP_MODE=realistic`.
+Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip coefficient remains, that each wheel has a live contact patch, that longitudinal and lateral limits are computed from it, and that contact area grows with normal load.
 
 ## Suspension
 
@@ -150,7 +148,7 @@ Run any diagnostic from the project root with Node:
 node diagnostics/drivetrain_traction_test.mjs
 node diagnostics/steering_ffb_test.mjs
 node diagnostics/suspension_arb_test.mjs
-node diagnostics/grip_modes_test.mjs
+node diagnostics/contact_grip_test.mjs
 node diagnostics/rock_pile_cull_test.mjs
 node diagnostics/stone_pile_test.mjs
 node diagnostics/reverse_drive_test.mjs
@@ -158,16 +156,9 @@ node diagnostics/reverse_drive_test.mjs
 
 The full 18-test set:
 
-`terrain_audit`, `vehicle_visual_audit`, `suspension_connection_audit`, `wheel_clearance_test`, `small_stone_suspension_test`, `landing_droop_steer_test`, `drivetrain_traction_test`, `front_grip_test`, `high_speed_grip_test`, `steering_ffb_test`, `suspension_arb_test`, `suspension_types_test`, `rock_impact_test`, `stone_pile_test`, `stone_drive_test`, `reverse_drive_test`, `grip_modes_test`, `rock_pile_cull_test`.
+`terrain_audit`, `vehicle_visual_audit`, `suspension_connection_audit`, `wheel_clearance_test`, `small_stone_suspension_test`, `landing_droop_steer_test`, `drivetrain_traction_test`, `front_grip_test`, `high_speed_grip_test`, `steering_ffb_test`, `suspension_arb_test`, `suspension_types_test`, `rock_impact_test`, `stone_pile_test`, `stone_drive_test`, `reverse_drive_test`, `contact_grip_test`, `rock_pile_cull_test`.
 
 The terrain structural audit is `terrain_audit.mjs`; the suspension connection audit checks that the rendered wishbone, coilover and shock-tower endpoints match the kinematic hardpoints to floating-point tolerance.
-
-The grip-sensitive diagnostics can be run against either mode, for example:
-
-```bash
-GRIP_MODE=realistic node diagnostics/high_speed_grip_test.mjs
-GRIP_MODE=realistic node diagnostics/drivetrain_traction_test.mjs
-```
 
 ## License
 
@@ -176,6 +167,13 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V13.0 live contact-patch traction
+
+- Removed the fixed `tireMu`/`tireLongitudinalMu` coefficients and the Simulation/Realistic grip presets. The HUD grip-mode button and G key are gone.
+- Each wheel now solves a live rigid-wheel pressure-sinkage contact patch from its normal load, the measured local footprint roughness/coverage and the lunar-regolith bearing modulus. Contact area, sinkage, contact pressure and Mohr-Coulomb shear strength change with load transfer and terrain.
+- Longitudinal and lateral traction limits are both derived from the live contact area and shear strength; peak slip ratio and slip angle are derived from the live contact length. No separate fixed lateral grip constant remains.
+- Both rovers keep independent suspension states, and the physics solver remains shared. All 18 diagnostics pass after the former grip-mode test was replaced by `contact_grip_test`.
 
 ### V12.0 two independent physical rovers
 
@@ -590,7 +588,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V12.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V13.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

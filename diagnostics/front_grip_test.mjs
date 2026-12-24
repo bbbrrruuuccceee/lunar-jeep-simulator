@@ -3,12 +3,10 @@ import RAPIER from '../rapier.mjs';
 import { FlatLunarWorld, hashString } from '../js/world.js';
 import {
   createVehiclePhysics, stepVehiclePhysics, vehicleSpawnHeight, VEHICLE_CONFIG,
-  getGripMode, setGripMode,
 } from '../js/vehicle.js';
 
 const dt = 1 / 240;
 await RAPIER.init();
-setGripMode(process.env.GRIP_MODE || 'simulation');
 
 function makeWorld() {
   const world = new RAPIER.World({ x: 0, y: -1.62, z: 0 });
@@ -33,7 +31,7 @@ function measureFront(vehicle) {
   const longitudinal = front.reduce((s, w) => s + Math.abs(w.longitudinalForce), 0);
   const slip = Math.max(...front.map(w => Math.abs(w.slipAngle)));
   const utilization = Math.max(...front.map(w => {
-    const limit = VEHICLE_CONFIG.tireMu * w.normalLoad;
+    const limit = w.contactPatch?.longitudinalLimit ?? 0;
     return limit > 0 ? Math.hypot(w.longitudinalForce, w.lateralForce) / limit : 0;
   }));
   const contact = front.every(w => w.normalLoad > 10) ? 1 : 0;
@@ -106,11 +104,6 @@ console.log(JSON.stringify({
   },
   dynamic,
   config: {
-    gripMode: getGripMode(),
-    tireMu: VEHICLE_CONFIG.tireMu,
-    tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
-    lateralStiffness: VEHICLE_CONFIG.lateralStiffness,
-    longitudinalStiffness: VEHICLE_CONFIG.longitudinalStiffness,
     lateralRelaxationHz: VEHICLE_CONFIG.lateralRelaxationHz,
     frontDriveShare: VEHICLE_CONFIG.frontDriveShare,
   },

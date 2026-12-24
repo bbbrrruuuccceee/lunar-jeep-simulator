@@ -49,19 +49,18 @@ Checks near-full steering lock at 10-40 km/h, full target at 30-50 km/h, calcula
 
 Front axle grip audit
   node diagnostics/front_grip_test.mjs
-Logs front/rear normal loads, front lateral/longitudinal force, slip angle and mu*N utilization at 20/30/40/50 km/h; also checks static 50/50 front/rear balance.
+Logs front/rear normal loads, front lateral/longitudinal force, slip angle and live contact-patch utilization at 20/30/40/50 km/h; also checks static 50/50 front/rear balance.
 
 Drivetrain and traction audit
   node diagnostics/drivetrain_traction_test.mjs
-Logs 0-30 km/h time, 30% slope climb, rear slip ratio, normal load, drive force, friction utilization and combined-slip cornering under power.
-Set GRIP_MODE=simulation or GRIP_MODE=realistic when running this, front_grip_test,
-high_speed_grip_test or steering_ffb_test to exercise the selected tire-friction preset.
+Logs 0-30 km/h time, 30% slope climb, rear slip ratio, normal load, drive force, live contact-patch utilization and combined-slip cornering under power.
 
-Grip mode audit
-  node diagnostics/grip_modes_test.mjs
-Checks the two GRIP_MODES presets, immediate live switching, lateral-force and
-self-aligning-torque response, slip-angle growth, combined friction-circle clamping
-and traction-limited rear slip in both modes.
+Contact grip audit
+  node diagnostics/contact_grip_test.mjs
+Checks that there is no global tire friction coefficient, that every wheel has a
+live pressure-sinkage contact patch, that the longitudinal and lateral limits are
+computed from that patch and Mohr-Coulomb shear, and that contact area grows with
+normal load.
 
 Rock pile culling audit
   node diagnostics/rock_pile_cull_test.mjs

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="760" viewBox="0 0 1800 760">
 <rect width="1800" height="760" fill="#070c13"/>
-<text x="90" y="54" fill="#e8eef5" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">LUNAR JEEP V12.0 · FIXED TEST TRACK</text>
+<text x="90" y="54" fill="#e8eef5" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">LUNAR JEEP V13.0 · FIXED TEST TRACK</text>
 <text x="90" y="88" fill="#8799ab" font-family="Menlo, monospace" font-size="15">148 m course · sampled from the same height function as the render and collision meshes · identical for every seed</text>
 <rect x="90" y="205" width="1640" height="320" fill="#0b131d" stroke="#263647"/>
 
