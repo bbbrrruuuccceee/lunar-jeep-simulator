@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V11.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, two selectable vehicle bodies, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V11.1** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, two selectable vehicle bodies, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -37,6 +37,8 @@ Use the HUD **Vehicle** button or **V** to switch bodies:
 - **Apollo LRV** — an Apollo-era lunar roving vehicle: open tubular chassis, wire-mesh wheels, two seats, T-handle controller, gold-foil equipment boxes and the high-gain dish/umbrella antenna.
 
 Switching is visual only. Both bodies are driven by the exact same 2000 kg physical chassis, wheel positions, double-wishbone suspension, tire model, drivetrain, steering and grip modes. The switch does not regenerate terrain, reset the vehicle or change any force.
+
+The Apollo body uses a simpler visible strut/lower-arm suspension instead of the Scrambler's visible double wishbones. That is a body-style difference only: the simulated suspension, hardpoints and forces are exactly the same.
 
 ![Apollo-style LRV body](media/apollo-lrv.jpg)
 
@@ -174,6 +176,11 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V11.1 Apollo strut/lower-arm suspension visual
+
+- Replaced the Apollo body's visible double-wishbone and coilover hardware with an independent strut and a single lower arm per wheel, mounted to its own tubular towers.
+- The physical suspension model, wheel positions and forces are unchanged; the new visual links follow the simulated wheel hub every frame.
 
 ### V11.0 realistic Apollo wire-mesh wheels
 
@@ -572,7 +579,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V11.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V11.1 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 
