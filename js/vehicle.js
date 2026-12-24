@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=13.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=13.1';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -821,12 +821,20 @@ export function createApolloVehicleVisual(THREE, scene) {
   );
   consoleBox.position.set(0.26, 0.145, 0);
   consoleBox.castShadow = true; consoleBox.receiveShadow = true; rover.add(consoleBox);
+  tube(V(0.32, 0.205, 0), V(0.32, 0.23, 0), 0.045, apolloDark);
   const steeringWheel = new THREE.Group();
-  steeringWheel.position.set(0.32, 0.22, 0);
+  steeringWheel.position.set(0.32, 0.23, 0);
   rover.add(steeringWheel);
-  beam(THREE, steeringWheel, V(0, 0, 0), V(0, 0.16, 0), 0.017, apolloDark);
-  beam(THREE, steeringWheel, V(-0.11, 0.16, 0), V(0.11, 0.16, 0), 0.023, apolloGold);
-  beam(THREE, steeringWheel, V(0, 0.10, -0.055), V(0, 0.10, 0.055), 0.018, apolloGold);
+  const pivot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.065, 0.035, 18), apolloDark,
+  );
+  pivot.position.y = 0.017; pivot.castShadow = true; steeringWheel.add(pivot);
+  beam(THREE, steeringWheel, V(0, 0.025, 0), V(0, 0.19, 0), 0.018, apolloDark);
+  beam(THREE, steeringWheel, V(0, 0.19, -0.13), V(0, 0.19, 0.13), 0.024, apolloGold);
+  for (const z of [-0.13, 0.13]) {
+    const grip = new THREE.Mesh(new THREE.SphereGeometry(0.033, 10, 8), apolloDark);
+    grip.position.set(0, 0.19, z); grip.castShadow = true; steeringWheel.add(grip);
+  }
 
   // Gold-foil equipment boxes behind the seats.
   for (const z of [-0.38, 0.38]) {
@@ -1768,7 +1776,15 @@ export function refreshVehicle(THREE, model, chassis, vehicle, steerAngle, steer
     const spinRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -state.rotation);
     wheel.group.quaternion.copy(steeringRotation).multiply(camberRotation).multiply(spinRotation);
   }
-  model.steeringWheel.rotation.z = steeringWheelAngle;
+  if (model.variant === 'apollo') {
+    // The Apollo uses a centre T-handle: a limited left/right tilt, not the
+    // Scrambler's continuously rotating steering wheel.
+    model.steeringWheel.rotation.set(
+      clamp(steeringWheelAngle / (Math.PI * 2), -1, 1) * 0.42, 0, 0,
+    );
+  } else {
+    model.steeringWheel.rotation.z = steeringWheelAngle;
+  }
   const vec = p => new THREE.Vector3(p.x, p.y, p.z);
   for (const part of model.rover.userData.suspension) {
     const state = vehicle.wheels[part.wheel.index];
