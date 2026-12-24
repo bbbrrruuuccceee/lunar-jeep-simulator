@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=14.3';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=14.4';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,9 +15,9 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=14.3';
-import { RoverCamera } from './camera.js?v=14.3';
-import { loadMoonRock } from './rockModel.js?v=14.3';
+} from './vehicle.js?v=14.4';
+import { RoverCamera } from './camera.js?v=14.4';
+import { loadMoonRock } from './rockModel.js?v=14.4';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -160,11 +160,18 @@ function createDustSystem(THREE, scene, capacity = 700) {
         const count = Math.min(5, Math.floor(carry[wheel.meta.index]));
         carry[wheel.meta.index] -= count;
         const p = wheel.contactPoint;
+        const vLong = chassisVelocity.dot(forward);
+        const spinSign = Math.sign(wheel.angularVelocity) || Math.sign(vLong)
+          || Math.sign(controls.throttle) || 1;
+        const slipSign = Math.abs(wheel.slipRatio) > 0.03
+          ? Math.sign(wheel.slipRatio) : spinSign;
+        const dustDirection = -slipSign;
         for (let n = 0; n < count; n++) {
           const sideJitter = (Math.random()-0.5)*0.7, upKick = 0.65 + Math.random()*1.55;
           const pos = new THREE.Vector3(p.x,p.y+0.04,p.z).addScaledVector(side, sideJitter*0.18);
-          const vel = new THREE.Vector3(chassisVelocity.x,chassisVelocity.y,chassisVelocity.z)
-            .addScaledVector(forward, -0.55 - Math.random()*1.3).addScaledVector(side,sideJitter)
+          const vel = new THREE.Vector3(chassisVelocity.x*0.25,chassisVelocity.y*0.25,chassisVelocity.z*0.25)
+            .addScaledVector(forward, dustDirection * (0.55 + Math.random()*1.3))
+            .addScaledVector(side,sideJitter)
             .addScaledVector(up,upKick);
           spawn(pos,vel,0.14+Math.random()*0.22,1.4+Math.random()*1.4,0.48+Math.random()*0.13);
         }
