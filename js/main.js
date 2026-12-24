@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=15.0';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=15.1';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,9 +15,9 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=15.0';
-import { RoverCamera } from './camera.js?v=15.0';
-import { loadMoonRock } from './rockModel.js?v=15.0';
+} from './vehicle.js?v=15.1';
+import { RoverCamera } from './camera.js?v=15.1';
+import { loadMoonRock } from './rockModel.js?v=15.1';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -51,6 +51,7 @@ let accumulator = 0;
 let travelledDistance = 0;
 let steeringInput = 0;
 let steeringWheelAngle = 0;
+let handlePitch = 0;
 let recording = null;
 let lastRecording = null;
 let replay = null;
@@ -65,7 +66,7 @@ function saveActiveRuntime() {
   const rig = vehicleRigs?.[vehicleMode];
   if (!rig) return;
   rig.runtime = {
-    steeringInput, steeringWheelAngle, travelledDistance,
+    steeringInput, steeringWheelAngle, handlePitch, travelledDistance,
     lastSafe: { ...lastSafe },
   };
 }
@@ -76,6 +77,7 @@ function loadActiveRuntime() {
   const runtime = rig.runtime;
   steeringInput = runtime.steeringInput;
   steeringWheelAngle = runtime.steeringWheelAngle;
+  handlePitch = runtime.handlePitch ?? 0;
   travelledDistance = runtime.travelledDistance;
   lastSafe = { ...runtime.lastSafe };
 }
@@ -87,7 +89,8 @@ function refreshAllVehicleVisuals() {
     if (!model) continue;
     applyVehicleProfile(mode);
     refreshVehicle(THREE, model, rig.chassis, rig.vehicle,
-      rig.runtime.steeringInput * 0.58, rig.runtime.steeringWheelAngle);
+      rig.runtime.steeringInput * 0.58, rig.runtime.steeringWheelAngle,
+      rig.runtime.handlePitch ?? 0);
   }
   applyVehicleProfile(vehicleMode);
 }
@@ -273,7 +276,7 @@ function initializePhysics() {
     const rig = createVehiclePhysics({ RAPIER, world: physicsWorld, startY });
     rig.chassis.setTranslation({ x: spawn.x, y: startY, z: spawn.z }, true);
     rig.runtime = {
-      steeringInput: 0, steeringWheelAngle: 0, travelledDistance: 0,
+      steeringInput: 0, steeringWheelAngle: 0, handlePitch: 0, travelledDistance: 0,
       lastSafe: { x: spawn.x, z: spawn.z },
     };
     rig.chassis.setEnabled(mode === vehicleMode);
@@ -332,7 +335,7 @@ function captureVehicleDynamics() {
       contactNormal: w.contactNormal ? { x: w.contactNormal.x, y: w.contactNormal.y, z: w.contactNormal.z } : null,
       dustSlip: w.dustSlip, slipAngle: w.slipAngle, slipRatio: w.slipRatio,
     })),
-    steeringInput, steeringWheelAngle, travelledDistance,
+    steeringInput, steeringWheelAngle, handlePitch, travelledDistance,
     lastSafe: { ...lastSafe }, emDamperEnergy: { ...vehicle.emDamperEnergy },
   };
 }
@@ -354,6 +357,7 @@ function restoreVehicleDynamics(state) {
   });
   steeringInput = state.steeringInput;
   steeringWheelAngle = state.steeringWheelAngle;
+  handlePitch = state.handlePitch ?? 0;
   travelledDistance = state.travelledDistance;
   lastSafe = { ...state.lastSafe };
   vehicle.emDamperEnergy = { ...state.emDamperEnergy };
@@ -477,6 +481,9 @@ function stepPhysics(deltaTime) {
       const wheelBlend = 1 - Math.exp(-DT * 14);
       steeringWheelAngle += (wheelTarget - steeringWheelAngle) * wheelBlend;
     }
+    const handleTarget = controls.brake ? -1 : controls.throttle;
+    const handleBlend = 1 - Math.exp(-DT * 12);
+    handlePitch += (handleTarget - handlePitch) * handleBlend;
 
     stepVehiclePhysics(THREE, RAPIER, physicsWorld, chassis, vehicle, controls, DT, steeringInput);
     if (recording) {
@@ -520,7 +527,8 @@ function renderFrame(now) {
   if (physicsReady) {
     stepPhysics(deltaTime);
     if (!replay && rollover.update(deltaTime, chassis)) resetWheelStates(vehicle);
-    refreshVehicle(THREE, roverModel, chassis, vehicle, steeringInput * 0.58, steeringWheelAngle);
+    refreshVehicle(THREE, roverModel, chassis, vehicle,
+      steeringInput * 0.58, steeringWheelAngle, handlePitch);
     if (sun && sunTarget) {
       const p = roverModel.rover.position;
       sunTarget.position.set(p.x, p.y + 0.5, p.z);
@@ -602,7 +610,7 @@ function applyVehicleMode(mode) {
   vehicleButton.setAttribute('aria-pressed', String(mode === 'apollo'));
   if (physicsReady && chassis && vehicle) {
     refreshVehicle(THREE, roverModel, chassis, vehicle,
-      steeringInput * 0.58, steeringWheelAngle);
+      steeringInput * 0.58, steeringWheelAngle, handlePitch);
   }
 }
 
@@ -621,6 +629,7 @@ function resetVehicleNow() {
   lastSafe = { x, z };
   steeringInput = 0;
   steeringWheelAngle = 0;
+  handlePitch = 0;
   resetWheelStates(vehicle);
   rollover.reset();
 }
@@ -715,7 +724,7 @@ function installPhotoMode() {
           steerAngle: wheel.steerAngle,
           contactPatch: wheel.contactPatch,
         })),
-        vehicleMode,
+        vehicleMode, handlePitch,
         vehicles: Object.fromEntries(Object.entries(vehicleRigs ?? {}).map(([mode, rig]) => {
           const rp = rig.chassis.translation();
           const rv = rig.chassis.linvel();

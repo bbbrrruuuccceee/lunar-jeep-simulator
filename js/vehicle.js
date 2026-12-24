@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=15.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=15.1';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -1931,7 +1931,9 @@ function setBeamBetween(THREE, mesh, from, to) {
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
 }
 
-export function refreshVehicle(THREE, model, chassis, vehicle, steerAngle, steeringWheelAngle) {
+export function refreshVehicle(
+  THREE, model, chassis, vehicle, steerAngle, steeringWheelAngle, handlePitch = 0,
+) {
   const pose = chassis.translation(), rotation = chassis.rotation();
   const bodyQ = new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
   model.rover.position.set(pose.x, pose.y, pose.z);
@@ -1956,7 +1958,9 @@ export function refreshVehicle(THREE, model, chassis, vehicle, steerAngle, steer
     // The Apollo uses a centre T-handle: a limited left/right tilt, not the
     // Scrambler's continuously rotating steering wheel.
     model.steeringWheel.rotation.set(
-      clamp(steeringWheelAngle / (Math.PI * 2), -1, 1) * 0.42, 0, 0,
+      clamp(steeringWheelAngle / (Math.PI * 2), -1, 1) * 0.42,
+      0,
+      -clamp(handlePitch, -1, 1) * 0.30,
     );
   } else {
     model.steeringWheel.rotation.z = steeringWheelAngle;
