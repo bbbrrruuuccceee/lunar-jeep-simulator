@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=14.4';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=14.5';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,9 +15,9 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=14.4';
-import { RoverCamera } from './camera.js?v=14.4';
-import { loadMoonRock } from './rockModel.js?v=14.4';
+} from './vehicle.js?v=14.5';
+import { RoverCamera } from './camera.js?v=14.5';
+import { loadMoonRock } from './rockModel.js?v=14.5';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -160,7 +160,8 @@ function createDustSystem(THREE, scene, capacity = 700) {
         const count = Math.min(5, Math.floor(carry[wheel.meta.index]));
         carry[wheel.meta.index] -= count;
         const p = wheel.contactPoint;
-        const vLong = chassisVelocity.dot(forward);
+        const vLong = chassisVelocity.x * forward.x
+          + chassisVelocity.y * forward.y + chassisVelocity.z * forward.z;
         const spinSign = Math.sign(wheel.angularVelocity) || Math.sign(vLong)
           || Math.sign(controls.throttle) || 1;
         const slipSign = Math.abs(wheel.slipRatio) > 0.03
