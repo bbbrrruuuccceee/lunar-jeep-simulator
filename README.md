@@ -1,6 +1,6 @@
 # Lunar Jeep · Dust-Grey Scrambler SRT
 
-**V10.56** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V10.57** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 ![Lunar Jeep on the lunar test pad](media/rover-hero.jpg)
 
@@ -158,6 +158,13 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 
 ## Version history (newest first)
 
+### V10.57 grip modes, rock-pile culling and stance refresh
+
+- Added live **Simulation / Realistic** tire-grip modes (HUD button or G): Simulation keeps μ_lat 2.20 / μ_long 1.40; Realistic uses lunar-regolith μ ≈ 0.55 / 0.55. The 40/60 AWD split, friction-circle clamp, peak-slip curves and self-aligning torque all use the active pair.
+- Added distance-culled rock-pile management: 445 bodies deactivate beyond 110 m and reactivate at 80 m, hold far stones as fixed supports, and convert/wake only stones within 8 m with zero velocities.
+- Stance/body refresh: track 1.68 m with tire outer faces about 5 cm outside the body, a raised/shortened skid plate and tucked rear bumper/hitch, no remaining flare/liner arcs, a narrowed bed with boxy wheelhouse tops, and dust-grey page/README descriptions.
+- Diagnostics: added `grip_modes_test` and `rock_pile_cull_test`; the grip-sensitive tests accept `GRIP_MODE=simulation|realistic`. The suite now has 18 tests.
+
 ### V10.56 power-only drivetrain, no torque or speed caps
 
 - Removed the fixed 700 N·m wheel-torque rating. The drivetrain now has one free parameter: 5 kW total mechanical power (four 1.25 kW wheel motors), distributed 40/60 front/rear. Wheel torque is always P / ω.
@@ -165,10 +172,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 - Low-speed force is set by tire grip, and above that by the 5 kW power limit. On a flat surface the rover reaches about 59 km/h after 60 s and continues to accelerate.
 - Measured 0–30 km/h is 15.35 s with about 949 N average drive force and about the 5 kW measured wheel power. The 30% slope gains 3.15 m in 5 s at 11.8 km/h exit speed.
 - Steering assist is raised to 4000 N·m/rad to retain full-lock authority with the lower front-axle load transfer. Suspension force/travel guards and brake torque remain as structural/actuator limits.
-- Added live **Simulation / Realistic** tire-grip modes (HUD button or G): Simulation keeps μ_lat 2.20 / μ_long 1.40; Realistic uses lunar-regolith μ ≈ 0.55 / 0.55. The 40/60 AWD split, friction-circle clamp, peak-slip curves and self-aligning torque all use the active pair.
-- Added distance-culled rock-pile management: 445 bodies deactivate beyond 110 m and reactivate at 80 m, hold far stones as fixed supports, and convert/wake only stones within 8 m with zero velocities.
-- Stance/body refresh: track 1.68 m with tire outer faces about 5 cm outside the body, a raised/shortened skid plate and tucked rear bumper/hitch, no remaining flare/liner arcs, a narrowed bed with boxy wheelhouse tops, and dust-grey page/README descriptions.
-- Diagnostics updated: the drivetrain test verifies the 5 kW power-only limit, the μ·N-based torque trim and friction circle, and that no fixed torque, wheel-speed or rock-force config cap was reintroduced; the high-speed test measures path distance when a stone impact yaws the rover. Added `grip_modes_test` and `rock_pile_cull_test`; the suite now has 18 tests.
+- Diagnostics updated: the drivetrain test checks that no torque, speed, traction-control or rock-force cap exists and verifies the power limit; the high-speed test now measures path distance rather than x displacement when a stone impact yaws the rover. All 16 tests pass.
 
 ### V10.55 README image set, newest-first history and photo mode
 
@@ -544,7 +548,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V10.56 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V10.57 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 
