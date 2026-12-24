@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=15.1';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=16.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,9 +15,10 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=15.1';
-import { RoverCamera } from './camera.js?v=15.1';
-import { loadMoonRock } from './rockModel.js?v=15.1';
+} from './vehicle.js?v=16.0';
+import { RoverCamera } from './camera.js?v=16.0';
+import { loadMoonRock } from './rockModel.js?v=16.0';
+import { LunarRegolithSystem } from './regolith.js?v=16.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -42,7 +43,7 @@ let renderer, scene, camera, roverModel, lunarWorld, cameraRig, sun, sunTarget;
 let vehicleModels = null;
 let vehicleRigs = null;
 let vehicleMode = 'scrambler';
-let physicsWorld, chassis, vehicle, dustSystem, lastSafe = { x: 0, z: 0 };
+let physicsWorld, chassis, vehicle, regolithSystem, lastSafe = { x: 0, z: 0 };
 let moonRockAsset = null;
 let physicsReady = false;
 let photoCamera = null;
@@ -121,79 +122,6 @@ function addStars() {
 }
 
 
-function createDustSystem(THREE, scene, capacity = 700) {
-  const geometry = new THREE.BufferGeometry();
-  const positions = new Float32Array(capacity * 3);
-  const colors = new Float32Array(capacity * 3);
-  const sizes = new Float32Array(capacity);
-  const alpha = new Float32Array(capacity);
-  const particles = Array.from({ length: capacity }, () => ({ age: 99, life: 1.8, vx: 0, vy: 0, vz: 0, size: 0.1 }));
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
-  geometry.setDrawRange(0, capacity);
-  const material = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false,
-    uniforms: { uPixelRatio: { value: Math.min(devicePixelRatio || 1, 1.7) } },
-    vertexShader: `attribute float aSize; attribute float aAlpha; attribute vec3 aColor; varying vec3 vDustColor; varying float vAlpha; uniform float uPixelRatio; void main(){ vDustColor=aColor; vAlpha=aAlpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(aSize*uPixelRatio*(52.0/max(1.0,-mv.z)),2.0,34.0); }`,
-    fragmentShader: `varying vec3 vDustColor; varying float vAlpha; void main(){ vec2 p=gl_PointCoord-vec2(0.5); float r=length(p); float soft=1.0-smoothstep(0.18,0.5,r); gl_FragColor=vec4(vDustColor, vAlpha*soft*0.48); }`,
-  });
-  const points = new THREE.Points(geometry, material); points.frustumCulled = false; scene.add(points);
-  let cursor = 0;
-  const carry = [0, 0, 0, 0];
-  const spawn = (position, velocity, size, life, tint) => {
-    const i = cursor++ % capacity, particle = particles[i];
-    particle.age = 0; particle.life = life; particle.vx = velocity.x; particle.vy = velocity.y; particle.vz = velocity.z; particle.size = size;
-    positions[i*3] = position.x; positions[i*3+1] = position.y; positions[i*3+2] = position.z;
-    colors[i*3] = tint; colors[i*3+1] = tint * 0.98; colors[i*3+2] = tint * 0.91; alpha[i] = 0.72;
-  };
-  return {
-    emit(dt, chassis, vehicle, controls) {
-      const q = chassis.rotation(), bodyQ = new THREE.Quaternion(q.x,q.y,q.z,q.w);
-      const forward = new THREE.Vector3(1,0,0).applyQuaternion(bodyQ);
-      const side = new THREE.Vector3(0,0,1).applyQuaternion(bodyQ);
-      const up = new THREE.Vector3(0,1,0).applyQuaternion(bodyQ);
-      const chassisVelocity = chassis.linvel();
-      for (const wheel of vehicle.wheels) {
-        if (!wheel.contactPoint || wheel.normalLoad < 30) { carry[wheel.meta.index] = 0; continue; }
-        const speed = Math.hypot(chassisVelocity.x,chassisVelocity.y,chassisVelocity.z);
-        const intensity = Math.max(0, wheel.dustSlip - 0.48) * 0.16 + Math.abs(controls.throttle) * Math.max(0, speed - 1.0) * 0.10 + (controls.brake ? speed * 0.035 : 0);
-        carry[wheel.meta.index] += intensity * dt * 60;
-        const count = Math.min(5, Math.floor(carry[wheel.meta.index]));
-        carry[wheel.meta.index] -= count;
-        const p = wheel.contactPoint;
-        const vLong = chassisVelocity.x * forward.x
-          + chassisVelocity.y * forward.y + chassisVelocity.z * forward.z;
-        const spinSign = Math.sign(wheel.angularVelocity) || Math.sign(vLong)
-          || Math.sign(controls.throttle) || 1;
-        const slipSign = Math.abs(wheel.slipRatio) > 0.03
-          ? Math.sign(wheel.slipRatio) : spinSign;
-        const dustDirection = -slipSign;
-        for (let n = 0; n < count; n++) {
-          const sideJitter = (Math.random()-0.5)*0.7, upKick = 0.65 + Math.random()*1.55;
-          const pos = new THREE.Vector3(p.x,p.y+0.04,p.z).addScaledVector(side, sideJitter*0.18);
-          const vel = new THREE.Vector3(chassisVelocity.x*0.25,chassisVelocity.y*0.25,chassisVelocity.z*0.25)
-            .addScaledVector(forward, dustDirection * (0.55 + Math.random()*1.3))
-            .addScaledVector(side,sideJitter)
-            .addScaledVector(up,upKick);
-          spawn(pos,vel,0.14+Math.random()*0.22,1.4+Math.random()*1.4,0.48+Math.random()*0.13);
-        }
-      }
-    },
-    update(dt) {
-      for (let i=0;i<capacity;i++) {
-        const p=particles[i]; if (p.age>=p.life) { alpha[i]=0; continue; }
-        p.age += dt; const fade=Math.max(0,1-p.age/p.life);
-        positions[i*3]+=p.vx*dt; positions[i*3+1]+=p.vy*dt; positions[i*3+2]+=p.vz*dt;
-        p.vy -= VEHICLE_CONFIG.gravity*dt; p.vx*=Math.exp(-0.42*dt); p.vz*=Math.exp(-0.42*dt); p.vy*=Math.exp(-0.12*dt);
-        p.size += dt*0.13; sizes[i]=p.size; alpha[i]=fade*fade*0.78;
-      }
-      geometry.attributes.position.needsUpdate=true; geometry.attributes.aColor.needsUpdate=true; geometry.attributes.aSize.needsUpdate=true; geometry.attributes.aAlpha.needsUpdate=true;
-    },
-  };
-}
-
 function setupGraphics() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x02040a);
@@ -239,7 +167,10 @@ function setupGraphics() {
   };
   roverModel = vehicleModels.scrambler;
   cameraRig = new RoverCamera(THREE, camera);
-  dustSystem = createDustSystem(THREE, scene);
+  regolithSystem = new LunarRegolithSystem({
+    THREE, world: lunarWorld, scene, heightmap: (x, z) => lunarWorld.heightAt(x, z),
+  });
+  lunarWorld.regolith = regolithSystem;
   resize();
 }
 
@@ -264,6 +195,7 @@ function initializePhysics() {
   physicsWorld.maxCcdSubsteps = 4;
   physicsWorld.integrationParameters.normalizedAllowedLinearError = 0.002;
   if (moonRockAsset) lunarWorld.setRockModel(moonRockAsset.geometry, moonRockAsset.material);
+  regolithSystem?.reset();
   const terrainInfo = lunarWorld.createSurface(seed, physicsWorld);
   rollover.heightAt = (x, z) => lunarWorld.heightAt(x, z);
   vehicleRigs = {};
@@ -502,7 +434,6 @@ function stepPhysics(deltaTime) {
         break;
       }
     }
-    dustSystem?.emit(DT, chassis, vehicle, controls);
     const preStepPosition = chassis.translation();
     lunarWorld.updateRockPile(preStepPosition.x, preStepPosition.z);
     physicsWorld.step();
@@ -551,9 +482,10 @@ function renderFrame(now) {
     } else {
       cameraRig.update(deltaTime, roverModel.rover, (x, z) => lunarWorld.heightAt(x, z));
     }
+    regolithSystem?.syncVehicle(vehicle, chassis, VEHICLE_CONFIG, camera.position);
   }
 
-  dustSystem?.update(deltaTime);
+  regolithSystem?.update(deltaTime);
   renderer.render(scene, camera);
   requestAnimationFrame(renderFrame);
 }
@@ -653,6 +585,7 @@ function installPhotoMode() {
     get renderer3d() { return renderer; },
     get camera3d() { return camera; },
     get world3d() { return lunarWorld; },
+    get regolith3d() { return regolithSystem; },
     get THREE() { return THREE; },
     hideUi() { document.body.classList.add('photo-mode'); },
     showUi() { document.body.classList.remove('photo-mode'); },

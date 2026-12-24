@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V15.1** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V16.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -80,6 +80,17 @@ There is no global friction coefficient, `mu*N` limit or Simulation/Realistic gr
 Changing load transfer, dropping onto a slope, landing after a jump or crossing rough terrain therefore changes the contact patch and both traction limits continuously. Both rovers use this same model, but each has its own independent suspension state.
 
 Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip coefficient remains, that each wheel has a live contact patch, that longitudinal and lateral limits are computed from it, and that contact area grows with normal load.
+
+## Regolith
+
+`js/regolith.js` owns the dust and track layer. It takes the terrain heightmap accessor plus the current wheel contact samples and exposes `update(dt)`, `getDirtyTerrainChunks()`, `heightAt(x,z)` and `depositAt(x,z)`.
+
+- **Ballistic grains:** up to 4000 point-buffer grains are recycled oldest-first. Each has no drag; `vy -= 1.62 * dt` every update. A grain that reaches the terrain lodges and deposits instead of bouncing.
+- **Ejection:** the class takes the wheel contact point, normal, forward/side basis, wheel angular velocity, slip ratio, wheel load, tire width and radius. Ejection speed is the wheel-surface speed multiplied by slip and a cohesion-drag coefficient, with a load/slip probability per wheel. The plume is a wide 30–60° fan biased opposite wheel rotation; 82% of grains form the long fan and 18% form the shorter trailing lobe.
+- **Deposition:** landing grains write into a separate half-resolution `HalfFloat` texture per terrain chunk. The terrain fragment shader samples it and brightens diffuse albedo, capped at 0.30 added brightness per cell.
+- **Wheel tracks:** every contacting wheel writes 0.5–2 cm of plastic height reduction to its nearest terrain vertices, proportional to load and slip. A 30%-depth berm is written one wheel-width to each side. A full-resolution per-chunk displacement texture feeds the terrain vertex shader, and the CPU normals are rebuilt for dirty chunks. Deformations are kept per chunk for the session.
+- **Electrostatic levitation:** 4% of launched grains (capped at 4.5% of the pool) enter a slow 1–3 cm, 4–8 s sine hover after landing and drift only a few centimetres.
+- **Performance:** active grain count and camera distance reduce the spawn rate through LOD; terrain deformation only touches nearby vertices and only dirty chunks upload their textures. `getDirtyTerrainChunks()` exposes the changed chunks.
 
 ## Suspension
 
@@ -191,6 +202,14 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V16.0 physically based lunar regolith
+- Removed the old precomputed dust sprite trail.
+- Added `js/regolith.js` with a 4000-grain ballistic particle pool: no atmospheric drag, 1.62 m/s² lunar gravity, terrain landing without bounce, and a slip/load probability-driven ejection fan biased opposite wheel rotation.
+- Added one-wheel-width berms and 0.5–2 cm track deformation with per-chunk displacement textures and dirty-chunk tracking.
+- Added a half-resolution Float16 deposition buffer per terrain chunk; landed grains brighten fresh dust trails up to 0.30 added albedo.
+- Added <5% electrostatic dust levitation (1–3 cm, 4–8 s period) and distance/active-count LOD that lowers spawn rate instead of frame rate.
+- Terrain material samples the deposit and displacement textures in its fragment/vertex shaders. Deformation is visual; vehicle collision continues to use the analytic terrain heightmap.
 
 ### V15.1 T-handle throttle/brake travel
 
@@ -663,7 +682,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V15.1 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V16.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

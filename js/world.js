@@ -203,6 +203,7 @@ export class FlatLunarWorld {
     this.chunkSize = 24; this.resolution = 40; this.radius = 2;
     this.sharedMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0, vertexColors: true });
     this.rockMaterial = new THREE.MeshStandardMaterial({ color: 0x777d81, roughness: 0.96, flatShading: true });
+    this.regolith = null;
     this.rockHullPoints = null;
     this.cavityItems = null;
     this.cavityCacheSeed = null;
@@ -482,6 +483,7 @@ export class FlatLunarWorld {
   }
 
   disposeChunk(chunk, physicsWorld) {
+    this.regolith?.detachChunk(chunk);
     this.scene.remove(chunk.group);
     chunk.group.traverse(o => {
       if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
@@ -541,7 +543,12 @@ export class FlatLunarWorld {
       cavityRocks = this.addCavityRocks(group, body, physicsWorld, cx, cz);
     }
     this.scene.add(group);
-    return { group, body, looseRocks, cavityRocks };
+    const chunk = {
+      group, body, looseRocks, cavityRocks, cx, cz, mesh, geometry,
+      originX, originZ,
+    };
+    this.regolith?.attachChunk(chunk);
+    return chunk;
   }
 
   addBoulders(group, body, cx, cz, physicsWorld) {

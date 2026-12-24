@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=15.1';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=16.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -1373,6 +1373,7 @@ export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
     const preloadCompression = VEHICLE_CONFIG.springPreload / (rate * rest.coilAxis.y);
     return {
       meta, angularVelocity: 0, rotation: 0, steerAngle: 0, contactPoint: null, contactNormal: null,
+      contactForward: null, contactSide: null,
       contactPatch: null,
       suspensionLength: VEHICLE_CONFIG.restLength - staticSuspensionSag(),
       normalLoad: 0, filteredNormal: { x: 0, y: 1, z: 0 },
@@ -1567,6 +1568,7 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
       wheel.lateralForce = 0; wheel.longitudinalForce = 0;
       wheel.contactPatch = null;
       wheel.contactPoint = null; wheel.contactNormal = null;
+      wheel.contactForward = null; wheel.contactSide = null;
       wheel.suspensionLength = Math.min(
         wheel.droopLengthLimit,
         wheel.suspensionLength + VEHICLE_CONFIG.maxCompressionRate * dt,
@@ -1702,7 +1704,8 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     contactPatch.coverage = footprintCoverage;
     wheel.contactPatch = contactPatch;
     wheel.suspensionLength = length; wheel.normalLoad = normalForce;
-    wheel.contactPoint = v3(point); wheel.contactNormal = v3(normal); wheel.initializedContact = true;
+    wheel.contactPoint = v3(point); wheel.contactNormal = v3(normal);
+    wheel.contactForward = forward.clone(); wheel.contactSide = side.clone(); wheel.initializedContact = true;
     suspensionStates[index] = { compression, compressionVelocity, hardpoint: forcePoint, contact: normalForce > 0 };
     // The spring/damper can push only along chassis up. Never project it onto terrain normals.
     if (Math.abs(signedSuspensionForce) > 1e-6) {
@@ -1921,6 +1924,7 @@ export function resetWheelStates(vehicle) {
     wheel.lateralSlip = 0; wheel.slipAngle = 0; wheel.slipRatio = 0;
     wheel.lateralForce = 0; wheel.longitudinalForce = 0; wheel.prevNormalLoad = 0;
     wheel.contactPoint = null; wheel.contactNormal = null;
+    wheel.contactForward = null; wheel.contactSide = null;
   }
 }
 
