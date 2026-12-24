@@ -156,8 +156,11 @@ function makeArchSidePanel(THREE, centerX, centerY, radius, xStart, xEnd, yBotto
     shape.lineTo(centerX + Math.cos(angle) * radius, centerY + Math.sin(angle) * radius);
   }
   if (!clippedRight) shape.lineTo(xEnd, yBottom);
-  shape.lineTo(xEnd, yTop);
-  shape.lineTo(xStart, yTop);
+  const topRadius = Math.min(0.07, Math.abs(xEnd - xStart) * 0.08);
+  shape.lineTo(xEnd, yTop - topRadius);
+  shape.quadraticCurveTo(xEnd, yTop, xEnd - topRadius, yTop);
+  shape.lineTo(xStart + topRadius, yTop);
+  shape.quadraticCurveTo(xStart, yTop, xStart, yTop - topRadius);
   shape.closePath();
   const bevel = Math.min(0.008, thickness * 0.15);
   const geometry = new THREE.ExtrudeGeometry(shape, {
@@ -208,6 +211,12 @@ export function createVehicleVisual(THREE, scene) {
     seatTrim: material(THREE, 0x3c4247, 0.94), lamp: material(THREE, 0xe4e1d6, 0.40, 0.10),
     red: material(THREE, 0x7a4a3a, 0.78, 0.02),
   };
+  // Smooth material for the sculpted hood. The rest of the body keeps its
+  // flat-shaded faceted finish, but the hood's crown should read as a curve.
+  const hoodMaterial = finish.blue.clone();
+  hoodMaterial.flatShading = false;
+  hoodMaterial.side = THREE.DoubleSide;
+  hoodMaterial.needsUpdate = true;
   const rover = new THREE.Group(), wheels = [];
   scene.add(rover);
   const addBeam = (parent, from, to, radius, mat) => beam(THREE, parent, from, to, radius, mat);
@@ -322,20 +331,60 @@ export function createVehicleVisual(THREE, scene) {
     }
   }
 
-  // Body-coloured raised hood, center bulge, paired dark vents and black latches.
-  const bulge = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.085, 0.62), finish.blue);
-  bulge.position.set(1.32, 0.242, 0); bulge.castShadow = true; rover.add(bulge);
+  // Sculpted hood: a crowned, softly rounded shell with a blended centre
+  // power dome. It replaces the old slab and rectangular centre bulge while
+  // leaving the body tub and its hood collider as the underlying structure.
+  const hoodX0 = 0.40, hoodX1 = 2.12, hoodHalfZ = 0.89;
+  const hoodHeight = (x, z) => {
+    const u = (x - hoodX0) / (hoodX1 - hoodX0);
+    const v = z / hoodHalfZ;
+    const side = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v), 2.2)), 0.7);
+    const dome = Math.exp(-Math.pow((x - 1.32) / 0.50, 2))
+      * Math.exp(-Math.pow(v / 0.36, 2));
+    const frontDrop = smoothstep(0.86, 1, u) * (0.45 + 0.55 * side);
+    return 0.203 + 0.035 * side + 0.045 * dome - 0.006 * frontDrop;
+  };
+  const hoodColumns = 28, hoodRows = 24;
+  const hoodPositions = [], hoodIndices = [];
+  for (let ix = 0; ix <= hoodColumns; ix++) {
+    const u = ix / hoodColumns;
+    const x = hoodX0 + (hoodX1 - hoodX0) * u;
+    for (let iz = 0; iz <= hoodRows; iz++) {
+      const v = iz / hoodRows * 2 - 1;
+      const z = v * hoodHalfZ;
+      hoodPositions.push(x, hoodHeight(x, z), z);
+    }
+  }
+  for (let ix = 0; ix < hoodColumns; ix++) {
+    for (let iz = 0; iz < hoodRows; iz++) {
+      const a = ix * (hoodRows + 1) + iz;
+      const b = a + 1;
+      const c = a + (hoodRows + 1);
+      const d = c + 1;
+      hoodIndices.push(a, b, c, b, d, c);
+    }
+  }
+  const hoodGeometry = new THREE.BufferGeometry();
+  hoodGeometry.setAttribute('position', new THREE.Float32BufferAttribute(hoodPositions, 3));
+  hoodGeometry.setIndex(hoodIndices);
+  hoodGeometry.computeVertexNormals();
+  const hood = new THREE.Mesh(hoodGeometry, hoodMaterial);
+  hood.castShadow = true; hood.receiveShadow = true; rover.add(hood);
+
+  // Dark vents and latches sit on the new crown at the local surface height.
   for (const z of [-0.24, 0.24]) {
+    const ventY = hoodHeight(1.55, z) + 0.004;
     const vent = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.018, 0.105), finish.black);
-    vent.position.set(1.55, 0.291, z); rover.add(vent);
+    vent.position.set(1.55, ventY, z); rover.add(vent);
     for (let i = 0; i < 3; i++) {
       const slot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.012, 0.009), finish.trim);
-      slot.position.set(1.55, 0.303, z + (i - 1) * 0.025); rover.add(slot);
+      slot.position.set(1.55, ventY + 0.012, z + (i - 1) * 0.025); rover.add(slot);
     }
   }
   for (const side of [-1, 1]) {
+    const latchY = hoodHeight(2.00, side * 0.70) + 0.006;
     const latch = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.12), finish.black);
-    latch.position.set(2.00, 0.207, side * 0.70); rover.add(latch);
+    latch.position.set(2.00, latchY, side * 0.70); rover.add(latch);
   }
 
   // Open A-pillar frame and contoured sport bar falling into the bed.

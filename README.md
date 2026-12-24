@@ -64,6 +64,7 @@ Validation: `node diagnostics/grip_modes_test.mjs` checks the two presets, live 
 
 - Track width is 1.68 m, putting the tire outer faces about 5 cm outside the body side panels (the old 1.88 m track sat about 15 cm out).
 - External flare hoops, the old fender-accent helper geometry and the wheel-well liner arcs are removed. The wheel openings are clean cut-outs in the grey body sides; boxy rear wheelhouse tops close the narrowed bed.
+- The hood is now a smooth, crowned shell with a blended centre power dome; the old hood slab and rectangular centre bulge are no longer the visible top surface. The fender-top shoulders are gently rounded.
 - The belly/skid plate is 2.20 m long and sits flush with the body sill. The ladder frame, crossmembers and rear crossmember are raised with it; the rear bumper and hitch are tucked up at the tail.
 - The narrower track keeps the original arm lengths and kinematics by moving the inner suspension pivots, tie-rod inner mounts and coilover tops inboard.
 - The page and README descriptions now use the current dust-grey/taupe paint name instead of the historical blue name.
@@ -164,7 +165,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 
 - Added live **Simulation / Realistic** tire-grip modes (HUD button or G): Simulation keeps μ_lat 2.20 / μ_long 1.40; Realistic uses lunar-regolith μ ≈ 0.55 / 0.55. The 40/60 AWD split, friction-circle clamp, peak-slip curves and self-aligning torque all use the active pair.
 - Added distance-culled rock-pile management: 445 bodies deactivate beyond 110 m and reactivate at 80 m, hold far stones as fixed supports, and convert/wake only stones within 8 m with zero velocities.
-- Stance/body refresh: track 1.68 m with tire outer faces about 5 cm outside the body, a raised/shortened skid plate and tucked rear bumper/hitch, no remaining flare/liner arcs, a narrowed bed with boxy wheelhouse tops, and dust-grey page/README descriptions.
+- Stance/body refresh: track 1.68 m with tire outer faces about 5 cm outside the body, a raised/shortened skid plate and tucked rear bumper/hitch, no remaining flare/liner arcs, a narrowed bed with boxy wheelhouse tops, dust-grey page/README descriptions, a smooth sculpted hood, and rounded fender-top shoulders.
 - Diagnostics: added `grip_modes_test` and `rock_pile_cull_test`; the grip-sensitive tests accept `GRIP_MODE=simulation|realistic`. The suite now has 18 tests.
 
 ### V10.56 power-only drivetrain, no torque or speed caps
