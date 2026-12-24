@@ -1,9 +1,9 @@
 Lunar Rover Simulator — Change Summary
 =====================================
-Current version: V14.2 (lunar_rover_v14_2_apollo_fenders)
+Current version: V14.3 (lunar_rover_v14_3_lower_links)
 Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
 Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
-Browser cache-busting version: ?v=14.2
+Browser cache-busting version: ?v=14.3
 
 PHYSICS
 -------
@@ -139,6 +139,10 @@ VISUALS
   without spinning, chevron tread strips on the wire wheels, metal footrests,
   and the extra white dish removed in favor of the gold umbrella high-gain
   antenna.
+- V14.3 connected lower wishbones: added lower A-arm crossbars at the
+  coilover feet and cross-shafts at the inner pivots for both vehicles;
+  Scrambler pivot mounts use a brighter spring-steel finish. The lower
+  wishbone now reads as one connected A-frame. No physics changed.
 - Front belly panel, simple tube lower/upper A-arms, knuckles, hubs, coilovers,
   chassis braces and rear crossmember retained. No tie rods or A-arm plates.
 
@@ -168,7 +172,7 @@ RECORD / REPLAY
 README / IMAGES
 ---------------
 - README.txt is replaced by README.md so GitHub renders Markdown and images.
-  The full version history is newest-first (currently V14.2 down to V7.1).
+  The full version history is newest-first (currently V14.3 down to V7.1).
 - media/ contains generated captures: rover hero, front suspension detail with
   the wheel removed, suspension working on the wave section, the 148 m
   test-track elevation profile, a 3D track overview and the 445-stone pile.
@@ -182,10 +186,10 @@ BUILD / UI
 - Project license: Apache License 2.0, copyright 2026 ASDFGhost. Added the full
   LICENSE text, a License section in README.md, and package.json author/license
   metadata.
-- Version text/title/footer updated to V14.2; all local module imports carry
-  ?v=14.2 cache-busting query strings.
+- Version text/title/footer updated to V14.3; all local module imports carry
+  ?v=14.3 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.
-- Tests are in diagnostics/*.mjs. Full suite passes after V14.2:
+- Tests are in diagnostics/*.mjs. Full suite passes after V14.3:
   terrain_audit, vehicle_visual_audit, suspension_connection_audit,
   wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
   drivetrain_traction_test, front_grip_test, high_speed_grip_test,
@@ -196,9 +200,9 @@ BUILD / UI
 BACKUPS
 -------
 - Current version stays uncompressed at:
-  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v14_2_apollo_fenders
+  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v14_3_lower_links
 - All previous versions are archived in:
   /Users/bruceyan/Downloads/lunar rover sim/archive
-  (110 archives, maximum-compression .7z / .xz; validated with integrity tests).
+  (111 archives, maximum-compression .7z / .xz; validated with integrity tests).
 - Note: index.html cannot be opened directly via file:// because ES modules and
   fetch of GLB/textures are blocked; use a local HTTP server such as start_local.py.

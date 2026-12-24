@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.2';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.3';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -551,6 +551,8 @@ export function createVehicleVisual(THREE, scene) {
     const damperRod = makeLink(finish.rim, 0.012);
     const lowerArmFront = makeLink(finish.damper, 0.022);
     const lowerArmRear = makeLink(finish.damper, 0.022);
+    const lowerCrossbar = makeLink(finish.spring, 0.020);
+    const lowerInnerCrossbar = makeLink(finish.spring, 0.020);
     const upperArm = makeLink(finish.damper, 0.020);
     const upperArmRear = makeLink(finish.damper, 0.020);
     const upright = makeLink(finish.trim, 0.038);
@@ -575,7 +577,7 @@ export function createVehicleVisual(THREE, scene) {
     const upperMounts = [restKin.upperInnerFront, restKin.upperInnerRear];
     for (const p of lowerMounts) {
       addBeam(rover, new THREE.Vector3(p.x, -0.405, side * 0.44),
-        new THREE.Vector3(p.x, p.y, p.z), 0.038, finish.damper);
+        new THREE.Vector3(p.x, p.y, p.z), 0.038, finish.spring);
     }
     for (const p of upperMounts) {
       addBeam(rover, new THREE.Vector3(p.x, -0.43, side * 0.42),
@@ -591,7 +593,7 @@ export function createVehicleVisual(THREE, scene) {
       }
       for (const p of lowerMounts) {
         addBeam(rover, new THREE.Vector3(p.x, -0.535, side * 0.46),
-          new THREE.Vector3(p.x, p.y, p.z), 0.032, finish.damper);
+          new THREE.Vector3(p.x, p.y, p.z), 0.032, finish.spring);
       }
     }
     for (const p of [...lowerMounts, ...upperMounts]) {
@@ -608,7 +610,8 @@ export function createVehicleVisual(THREE, scene) {
       new THREE.Vector3(restKin.shockTop.x, restKin.shockTop.y, restKin.shockTop.z),
       0.026, finish.frame);
     rover.userData.suspension.push({
-      wheel, coil, damperBody, damperRod, lowerArmFront, lowerArmRear, upperArm, upperArmRear,
+      wheel, coil, damperBody, damperRod, lowerArmFront, lowerArmRear,
+      lowerCrossbar, lowerInnerCrossbar, upperArm, upperArmRear,
       upright, hubSpindle, lowerMount,
       lowerBallJoint, upperBallJoint,
       springSeatBottom, springSeatTop,
@@ -656,6 +659,8 @@ export function createApolloVehicleVisual(THREE, scene) {
       damperRod: apolloMetal,
       lowerArmFront: apolloMetal,
       lowerArmRear: apolloMetal,
+      lowerCrossbar: apolloMetal,
+      lowerInnerCrossbar: apolloMetal,
       upperArm: apolloMetal,
       upperArmRear: apolloMetal,
       upright: apolloDark,
@@ -1926,6 +1931,12 @@ export function refreshVehicle(THREE, model, chassis, vehicle, steerAngle, steer
       vec(kin.lowerInnerFront), lowerBall);
     setBeamBetween(THREE, part.lowerArmRear,
       vec(kin.lowerInnerRear), lowerBall);
+    const armFraction = SUSPENSION_GEOMETRY.coilArmFraction;
+    const frontAtShock = vec(kin.lowerInnerFront).lerp(lowerBall, armFraction);
+    const rearAtShock = vec(kin.lowerInnerRear).lerp(lowerBall, armFraction);
+    setBeamBetween(THREE, part.lowerCrossbar, frontAtShock, rearAtShock);
+    setBeamBetween(THREE, part.lowerInnerCrossbar,
+      vec(kin.lowerInnerFront), vec(kin.lowerInnerRear));
     setBeamBetween(THREE, part.upperArm, vec(kin.upperInnerFront), vec(kin.upperBallJoint));
     setBeamBetween(THREE, part.upperArmRear, vec(kin.upperInnerRear), vec(kin.upperBallJoint));
     setBeamBetween(THREE, part.upright, lowerBall, upperBall);
