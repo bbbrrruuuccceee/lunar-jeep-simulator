@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=16.0';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=17.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,10 +15,10 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=16.0';
-import { RoverCamera } from './camera.js?v=16.0';
-import { loadMoonRock } from './rockModel.js?v=16.0';
-import { LunarRegolithSystem } from './regolith.js?v=16.0';
+} from './vehicle.js?v=17.0';
+import { RoverCamera } from './camera.js?v=17.0';
+import { loadMoonRock } from './rockModel.js?v=17.0';
+import { LunarRegolithSystem } from './regolith.js?v=17.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -269,6 +269,8 @@ function captureVehicleDynamics() {
     })),
     steeringInput, steeringWheelAngle, handlePitch, travelledDistance,
     lastSafe: { ...lastSafe }, emDamperEnergy: { ...vehicle.emDamperEnergy },
+    battery: vehicle.battery ? { ...vehicle.battery } : null,
+    motorEnergy: vehicle.motorEnergy ? { ...vehicle.motorEnergy } : null,
   };
 }
 
@@ -293,6 +295,8 @@ function restoreVehicleDynamics(state) {
   travelledDistance = state.travelledDistance;
   lastSafe = { ...state.lastSafe };
   vehicle.emDamperEnergy = { ...state.emDamperEnergy };
+  if (state.battery && vehicle.battery) Object.assign(vehicle.battery, state.battery);
+  if (state.motorEnergy && vehicle.motorEnergy) Object.assign(vehicle.motorEnergy, state.motorEnergy);
   rollover.reset();
 }
 
@@ -658,6 +662,8 @@ function installPhotoMode() {
           contactPatch: wheel.contactPatch,
         })),
         vehicleMode, handlePitch,
+        battery: vehicle.battery ? { ...vehicle.battery } : null,
+        motorEnergy: vehicle.motorEnergy ? { ...vehicle.motorEnergy } : null,
         vehicles: Object.fromEntries(Object.entries(vehicleRigs ?? {}).map(([mode, rig]) => {
           const rp = rig.chassis.translation();
           const rv = rig.chassis.linvel();

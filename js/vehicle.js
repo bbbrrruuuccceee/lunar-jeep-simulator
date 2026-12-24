@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=16.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=17.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -978,13 +978,27 @@ export function createApolloVehicleVisual(THREE, scene) {
 // friction coefficients): traction is derived every step from the live wheel
 // load, the live contact patch and Mohr-Coulomb shear strength.
 export const REGOLITH = Object.freeze({
-  bearingModulus: 8.2e5, // N/m^3, JSC-1A/Apollo-era lunar soil k_phi
+  bearingModulus: 8.2e5, // N/m^(n+1), JSC-1A/Apollo-era lunar soil k_phi
+  cohesiveModulus: 2800, // N/m^(n+1), JSC-1A/Bekker k_c
+  sinkageExponent: 1.0, // Bekker n for the calibrated lunar-soil data
   cohesion: 1600, // Pa, Apollo in-situ shear strength
   frictionAngle: 0.610865, // rad, 35 degrees from LRV track analysis
+  bulkDensity: 1600, // kg/m^3, lunar regolith bulk density
   longitudinalShearDeformation: 0.030, // m
   lateralShearDeformation: 0.025, // m
   roughnessScale: 0.055, // m local footprint roughness
   minContactFraction: 0.18,
+  // Measured Apollo LRV track depth is about 1.25 cm (2.3% nominal slip);
+  // the rigid-wheel contact patch overpredicts it because the real wheel was
+  // a flexible wire mesh. Motion resistance is therefore evaluated at a
+  // calibrated effective sinkage, not at the rigid-wheel patch depth.
+  trackSinkageM: 0.0125,
+  // LRV bulldozing example: R_b = b sin(a+phi)/(2 sin a cos phi) *
+  // (2 z c Kc + gamma z^2 Kgamma). Kc and Kgamma are calibrated to the
+  // published LRV example. The effective sinkage is the measured 1.25 cm
+  // Apollo LRV track depth; this is the flexible-wheel calibration point.
+  bulldozingCohesionCoefficient: 4.34,
+  bulldozingDensityCoefficient: 0.002,
 });
 
 export const VEHICLE_CONFIG = {
@@ -1014,12 +1028,17 @@ export const VEHICLE_CONFIG = {
   steeringTaperStart: 14, steeringTaperEnd: 28, steeringTaperAmount: 0.55,
   pneumaticTrail: 0.075, casterTrail: 0.035,
   steeringAssistStiffness: 4000, steeringAssistDamping: 50, steeringInertia: 0.22,
-  // The only drivetrain rating is total mechanical power. The 40/60 split
-  // gives 40% of that power to the front axle and 60% to the rear axle.
-  // Wheel torque is always P / omega, with no separate wheel-torque ceiling
-  // and no wheel-speed cap. Low-speed force is therefore limited by tire
-  // grip, and top speed is whatever power and the physical resistances allow.
+  // Drivetrain rating: 5 kW of motor shaft power. A finite low-speed torque
+  // plateau is set by the assumed base-speed ratio; above base speed torque is
+  // limited by constant power. The 40/60 split gives 40% of the power to the
+  // front axle and 60% to the rear axle. Scrambler motor speed and gear ratio
+  // are documented assumptions (see README): 6,000 rpm, 25:1, 0.20 base-speed
+  // fraction, 0.90 drivetrain efficiency.
   maxDrivePower: 5000, maxBrakeTorque: 800, maxSteerAngle: 0.68,
+  motorMaxRpm: 6000, gearRatio: 25, motorBaseSpeedFraction: 0.20,
+  drivetrainEfficiency: 0.90, motorEfficiency: 0.85, controllerEfficiency: 0.95,
+  regenTorqueFraction: 0.45, regenEfficiency: 0.65,
+  batteryEnergyWh: null, batteryChargeEfficiency: 0.95,
 };
 
 // Official Apollo Lunar Roving Vehicle values used by the Apollo profile.
@@ -1093,10 +1112,14 @@ export const VEHICLE_PROFILES = Object.freeze({
     maxDrivePower: APOLLO_LRV_SPECS.totalDrivePowerW,
     frontDriveShare: 0.50,
     rearSteerRatio: 1,
+    motorMaxRpm: APOLLO_LRV_SPECS.motorMaxRpm,
+    gearRatio: APOLLO_LRV_SPECS.gearRatio,
+    motorBaseSpeedFraction: 0.28,
+    drivetrainEfficiency: 0.85,
+    designSpeedKmh: APOLLO_LRV_SPECS.designTopSpeedKmh,
+    batteryEnergyWh: APOLLO_LRV_SPECS.batteryEnergyWh,
     wheelRadius: APOLLO_LRV_SPECS.wheelDiameterM * 0.5,
     tireWidth: APOLLO_LRV_SPECS.wheelWidthM,
-    maxWheelAngularSpeed: (APOLLO_LRV_SPECS.designTopSpeedKmh / 3.6)
-      / (APOLLO_LRV_SPECS.wheelDiameterM * 0.5),
   }),
 });
 
@@ -1135,6 +1158,7 @@ export function applyVehicleProfile(mode) {
   }
   if (!('maxWheelAngularSpeed' in profile)) delete VEHICLE_CONFIG.maxWheelAngularSpeed;
   if (!('rearSteerRatio' in profile)) delete VEHICLE_CONFIG.rearSteerRatio;
+  if (!('designSpeedKmh' in profile)) delete VEHICLE_CONFIG.designSpeedKmh;
   setSuspensionMode(activeSuspensionMode);
   return profile;
 }
@@ -1378,7 +1402,8 @@ export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
       suspensionLength: VEHICLE_CONFIG.restLength - staticSuspensionSag(),
       normalLoad: 0, filteredNormal: { x: 0, y: 1, z: 0 },
       initializedContact: false, dustSlip: 0, lateralSlip: 0, slipAngle: 0, slipRatio: 0,
-      lateralForce: 0, longitudinalForce: 0, prevNormalLoad: 0,
+      lateralForce: 0, longitudinalForce: 0, grossLongitudinalForce: 0,
+      compactionResistance: 0, bulldozingResistance: 0, prevNormalLoad: 0,
       bumpLengthLimit: limits.bumpLengthLimit, droopLengthLimit: limits.droopLengthLimit,
       maxCompressionTravel: limits.maxCompressionTravel, maxDroopTravel: limits.maxDroopTravel,
       shockMinLength: limits.shockMinLength, shockMaxLength: limits.shockMaxLength,
@@ -1386,9 +1411,23 @@ export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
         preloadCompression, motionRatio: rest.motionRatio, rate },
     };
   });
+  const batteryCapacity = Number.isFinite(VEHICLE_CONFIG.batteryEnergyWh)
+    ? VEHICLE_CONFIG.batteryEnergyWh : null;
   return { chassis, vehicle: {
     chassisCollider, captureTrace: false, lastTrace: [], wheels, antiRollScale: 1,
     emDamperEnergy: { absorbed: 0, regenerated: 0, copperLoss: 0, dissipated: 0 },
+    battery: {
+      capacityWh: batteryCapacity,
+      energyWh: batteryCapacity,
+      initialEnergyWh: batteryCapacity,
+      usedWh: 0, regenWh: 0,
+    },
+    motorEnergy: {
+      wheelDriveWh: 0, wheelRegenWh: 0,
+      motorDriveWh: 0, motorRegenWh: 0,
+      batteryDrawWh: 0, batteryRegenWh: 0, controllerRegenWh: 0,
+      brakeFrictionWh: 0, batteryChargeLossWh: 0,
+    },
     steering: { angle: 0, rate: 0, satTorque: 0, kickback: 0, resistance: 0, targetAngle: 0 },
   } };
 }
@@ -1433,10 +1472,13 @@ function contactPatchForLoad(normalLoad, contactFraction) {
       normalLoad: 0, fraction, sinkage: 0, baseLength: 0, area: 0,
       contactLength: 0, pressure: 0, shearStrength: 0,
       longitudinalLimit: 0, lateralLimit: 0, peakRatio: 0.5, peakAngle: 0.7,
+      effectiveSinkage: 0, compactionResistance: 0, bulldozingLimit: 0,
     };
   }
+  const effectiveBearingModulus = REGOLITH.bearingModulus
+    + REGOLITH.cohesiveModulus / Math.max(width, 1e-4);
   const theta = contactAngleForLoad(
-    normalLoad / fraction, width, radius, REGOLITH.bearingModulus,
+    normalLoad / fraction, width, radius, effectiveBearingModulus,
   );
   const sinkage = radius * (1 - Math.cos(theta));
   const baseLength = 2 * radius * Math.sin(theta);
@@ -1455,9 +1497,68 @@ function contactPatchForLoad(normalLoad, contactFraction) {
     REGOLITH.lateralShearDeformation / Math.max(contactLength, 1e-4),
     0.035, 0.7,
   );
+  // Motion-resistance terms. The contact patch above still supplies the live
+  // normal pressure and shear area for traction. The calibrated effective
+  // sinkage is used only for compaction/bulldozing, because a rigid-wheel
+  // pressure-sinkage patch overpredicts the rut depth of the flexible LRV
+  // wire-mesh wheel (Apollo 15 track depth ~1.25 cm at 2.3% slip).
+  const effectiveSinkage = Math.min(sinkage, REGOLITH.trackSinkageM);
+  const n = REGOLITH.sinkageExponent;
+  const compactionResistance = width * effectiveBearingModulus
+    * Math.pow(effectiveSinkage, n + 1) / (n + 1);
+  const alpha = Math.acos(clamp(1 - effectiveSinkage / radius, -1, 1));
+  const phi = REGOLITH.frictionAngle;
+  const bulldozingFactor = alpha > 1e-5
+    ? Math.sin(alpha + phi) / (2 * Math.sin(alpha) * Math.cos(phi)) : 1;
+  const gamma = REGOLITH.bulkDensity * VEHICLE_CONFIG.gravity;
+  const bulldozingLimit = width * bulldozingFactor * (
+    2 * effectiveSinkage * REGOLITH.cohesion
+      * REGOLITH.bulldozingCohesionCoefficient
+    + gamma * effectiveSinkage * effectiveSinkage
+      * REGOLITH.bulldozingDensityCoefficient
+  );
   return {
     normalLoad, fraction, sinkage, baseLength, area, contactLength, pressure,
     shearStrength, longitudinalLimit, lateralLimit, peakRatio, peakAngle,
+    effectiveSinkage, compactionResistance, bulldozingLimit,
+  };
+}
+
+// Electric-drive torque-speed curve at the wheel. The motor has a finite
+// low-speed torque plateau set by its base-speed ratio, constant mechanical
+// power above base speed, a hard no-load speed from motorMaxRpm / gearRatio,
+// and an optional controller continuous-speed taper at the published design
+// speed. Drivetrain efficiency is on the wheel side of the rating; battery
+// electrical power includes motor and controller efficiency.
+// Returns wheel torque (N m) after the drivetrain.
+export function wheelMotorCurve(omega, driveShare, includeDesignFade = true) {
+  const motorMaxWheelSpeed = (VEHICLE_CONFIG.motorMaxRpm / VEHICLE_CONFIG.gearRatio)
+    * Math.PI * 2 / 60;
+  const baseWheelSpeed = motorMaxWheelSpeed * VEHICLE_CONFIG.motorBaseSpeedFraction;
+  const perWheelMotorPower = VEHICLE_CONFIG.maxDrivePower * driveShare / 2;
+  const perWheelWheelPower = perWheelMotorPower * VEHICLE_CONFIG.drivetrainEfficiency;
+  const speed = Math.abs(omega);
+  const peakTorque = baseWheelSpeed > 0 ? perWheelWheelPower / baseWheelSpeed : 0;
+  const powerLimitedTorque = speed <= baseWheelSpeed
+    ? peakTorque : perWheelWheelPower / Math.max(speed, 1e-6);
+  const motorFadeWindow = Math.max(motorMaxWheelSpeed * 0.12, 1e-4);
+  let torque = powerLimitedTorque * clamp(
+    (motorMaxWheelSpeed - speed) / motorFadeWindow, 0, 1,
+  );
+  if (includeDesignFade && VEHICLE_CONFIG.designSpeedKmh) {
+    const designSpeed = (VEHICLE_CONFIG.designSpeedKmh / 3.6)
+      / VEHICLE_CONFIG.wheelRadius;
+    const designFadeWindow = Math.max(designSpeed * 0.12, 1e-4);
+    torque *= clamp((designSpeed - speed) / designFadeWindow, 0, 1);
+  }
+  return {
+    maxWheelSpeed: motorMaxWheelSpeed,
+    baseWheelSpeed,
+    peakTorque,
+    torque,
+    speed,
+    mechanicalPowerAtBase: perWheelWheelPower,
+    motorPowerPerWheel: perWheelMotorPower,
   };
 }
 
@@ -1512,10 +1613,25 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     wheel.prevNormalLoad = wheel.normalLoad;
   }
   const kickTorque = clamp(kickSum, -12, 12);
-  const driverTorque = VEHICLE_CONFIG.steeringAssistStiffness * (targetSteerAngle - steering.angle)
-    - VEHICLE_CONFIG.steeringAssistDamping * steering.rate;
-  steering.rate += ((driverTorque + satTorque + kickTorque) / VEHICLE_CONFIG.steeringInertia) * dt;
-  steering.angle += steering.rate * dt;
+  // Implicit (backward-Euler) steering integrator. The explicit first-order
+  // update is conditionally stable around this stiff assist spring/damper and
+  // can self-excite at large timesteps (especially with the Apollo's 4WS
+  // feedback). The implicit solve preserves the same stiffness, damping and
+  // inertia but damps the numerical high-frequency mode.
+  const steerInertia = VEHICLE_CONFIG.steeringInertia;
+  const steerStiffness = VEHICLE_CONFIG.steeringAssistStiffness;
+  const steerDamping = VEHICLE_CONFIG.steeringAssistDamping;
+  const steerDenominator = steerInertia + steerDamping * dt
+    + steerStiffness * dt * dt;
+  const nextSteerRate = (
+    steerInertia * steering.rate
+    + dt * (
+      steerStiffness * (targetSteerAngle - steering.angle)
+      + satTorque + kickTorque
+    )
+  ) / Math.max(1e-9, steerDenominator);
+  steering.rate = nextSteerRate;
+  steering.angle += nextSteerRate * dt;
   if (steering.angle > VEHICLE_CONFIG.maxSteerAngle) {
     steering.angle = VEHICLE_CONFIG.maxSteerAngle;
     if (steering.rate > 0) steering.rate = 0;
@@ -1566,6 +1682,7 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     if (!hits.length) {
       wheel.normalLoad = 0; wheel.dustSlip = 0; wheel.initializedContact = false;
       wheel.lateralForce = 0; wheel.longitudinalForce = 0;
+      wheel.grossLongitudinalForce = 0; wheel.compactionResistance = 0; wheel.bulldozingResistance = 0;
       wheel.contactPatch = null;
       wheel.contactPoint = null; wheel.contactNormal = null;
       wheel.contactForward = null; wheel.contactSide = null;
@@ -1716,72 +1833,92 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     const tractionForward = forward.clone().addScaledVector(normal, -forward.dot(normal)).normalize();
     const tractionSide = normal.clone().cross(tractionForward).normalize();
     const vLong = velocity.dot(tractionForward), vSide = velocity.dot(tractionSide);
-    // Balanced 40/60 AWD split. Each axle gets its share of the same power
-    // rating and solves torque directly from P / omega. There is no torque
-    // cap, no wheel-speed cap and no slip-control torque trimming.
+    // Balanced AWD split. The motor curve supplies a finite low-speed
+    // torque plateau, constant power above base speed, a motor-RPM limit and
+    // (on Apollo) a controller continuous-speed taper. Drivetrain efficiency
+    // is included in the wheel-side torque; the battery sees motor and
+    // controller efficiency.
     const driveShare = front
       ? VEHICLE_CONFIG.frontDriveShare
       : 1 - VEHICLE_CONFIG.frontDriveShare;
-    const motorPower = VEHICLE_CONFIG.maxDrivePower * driveShare / 2;
-    // Pure power-limited motor: torque follows P / omega, with no separate
-    // wheel-torque ceiling. At zero speed the model is traction-limited.
-    const powerTorque = motorPower / Math.max(Math.abs(wheel.angularVelocity), 1e-4);
-    let torqueDemand = controls.throttle * powerTorque;
-    const wheelSpeedLimit = VEHICLE_CONFIG.maxWheelAngularSpeed;
-    if (wheelSpeedLimit && controls.throttle) {
-      const fadeWindow = Math.max(wheelSpeedLimit * 0.12, 1e-4);
-      const available = clamp(
-        (wheelSpeedLimit - Math.abs(wheel.angularVelocity)) / fadeWindow, 0, 1,
-      );
-      torqueDemand *= available;
-    }
+    const battery = vehicle.battery;
+    const motorCurve = wheelMotorCurve(wheel.angularVelocity, driveShare);
+    let torqueDemand = controls.throttle * motorCurve.torque;
+    if (battery && battery.capacityWh !== null && battery.energyWh <= 1e-9) torqueDemand = 0;
     const lateralLimit = contactPatch.lateralLimit;
     const longitudinalLimit = contactPatch.longitudinalLimit;
     const radius = VEHICLE_CONFIG.wheelRadius;
     const peakDriveTorque = longitudinalLimit * radius * 1.05;
     const cappedDrive = Math.sign(torqueDemand) * Math.min(Math.abs(torqueDemand), peakDriveTorque);
-    const motorTorque = controls.brake ? 0 : cappedDrive;
+    let motorTorque = controls.brake ? 0 : cappedDrive;
     let brakeTorque = 0;
+    let regenTorque = 0;
     if (controls.brake) {
       const brakeSpeed = Math.abs(vLong);
       const direction = Math.abs(wheel.angularVelocity) > 0.5 ? Math.sign(wheel.angularVelocity) : Math.sign(vLong);
-      // ABS-style torque limit: never command more brake torque than the
-      // tire can transmit at its peak, so wheels slow at the peak-slip point
-      // instead of locking and dropping to ~78% sliding grip.
+      // Blend regenerative motor torque with the mechanical brake. Regen is
+      // limited by the motor torque curve, a controller regen fraction, and a
+      // full battery; the friction brake supplies the remainder.
       const peakBrakeTorque = longitudinalLimit * radius * 0.97;
-      const brakeTorqueLimit = Math.min(VEHICLE_CONFIG.maxBrakeTorque, peakBrakeTorque);
-      brakeTorque = -direction * brakeTorqueLimit * clamp(brakeSpeed / 0.05, 0, 1);
+      const brakeDemand = Math.min(VEHICLE_CONFIG.maxBrakeTorque, peakBrakeTorque)
+        * clamp(brakeSpeed / 0.05, 0, 1);
+      const regenCurve = wheelMotorCurve(wheel.angularVelocity, driveShare, false);
+      let regenLimit = regenCurve.torque * VEHICLE_CONFIG.regenTorqueFraction;
+      if (battery && battery.capacityWh !== null
+        && battery.energyWh >= battery.capacityWh - 1e-6) regenLimit = 0;
+      regenTorque = Math.min(brakeDemand, regenLimit);
+      motorTorque = -direction * regenTorque;
+      brakeTorque = -direction * (brakeDemand - regenTorque);
     }
     const wheelInertia = VEHICLE_CONFIG.wheelInertia;
-    const rolling = normalForce > 0
-      ? -Math.sign(wheel.angularVelocity || vLong) * Math.min(2.2, Math.abs(wheel.angularVelocity) * 0.08)
-      : 0;
-    const wheelTorque = motorTorque + brakeTorque + rolling;
+    const wheelTorque = motorTorque + brakeTorque;
     // Lateral slip-angle relaxation.
     const slipRelax = 1 - Math.exp(-dt * VEHICLE_CONFIG.lateralRelaxationHz);
     wheel.lateralSlip += (vSide - wheel.lateralSlip) * slipRelax;
     const vRef = Math.max(Math.abs(vLong), 1.5);
     const slipAngle = Math.atan2(wheel.lateralSlip, vRef);
     const curveC = VEHICLE_CONFIG.tireCurveShape;
-    const peakRatio = contactPatch.peakRatio;
-    const peakAngle = contactPatch.peakAngle;
-    const B_long = Math.tan(Math.PI / (2 * curveC)) / peakRatio;
-    const B_lat = Math.tan(Math.PI / (2 * curveC)) / peakAngle;
-    const lateralShape = curveC * Math.atan(B_lat * Math.abs(slipAngle));
+    // Shear-displacement mobilization. In the steady rolling state the shear
+    // displacement of a contact patch is j = slip * contactLength; the
+    // calibrated shear-deformation lengths K_long and K_lat are the
+    // Janosi-Hanamoto/Bekker soil constants. The arctan-sine form is the
+    // smooth mobilization curve already calibrated to the combined-slip tire
+    // tests; its initial slope is set by j/K.
+    const K_long = REGOLITH.longitudinalShearDeformation;
+    const K_lat = REGOLITH.lateralShearDeformation;
+    const lateralShear = Math.abs(slipAngle) * contactPatch.contactLength;
+    const lateralShape = curveC * Math.atan(
+      Math.tan(Math.PI / (2 * curveC)) * lateralShear / K_lat,
+    );
     const lateralPure = -Math.sign(slipAngle) * lateralLimit * Math.sin(lateralShape);
     // Combined-slip friction-circle tire model: pure longitudinal and lateral
     // curves are evaluated from slip ratio and slip angle, then scaled together
     // so neither force can use the whole circle while the other is demanded.
     const evaluateTire = (omega) => {
       const kappa = clamp((omega * radius - vLong) / vRef, -1.5, 1.5);
-      const longitudinalShape = curveC * Math.atan(B_long * Math.abs(kappa));
+      const longitudinalShear = Math.abs(kappa) * contactPatch.contactLength;
+      const longitudinalShape = curveC * Math.atan(
+        Math.tan(Math.PI / (2 * curveC)) * longitudinalShear / K_long,
+      );
       const fxPure = Math.sign(kappa) * longitudinalLimit * Math.sin(longitudinalShape);
       const normalized = Math.hypot(
         fxPure / Math.max(1e-6, longitudinalLimit),
         lateralPure / Math.max(1e-6, lateralLimit),
       );
       const scale = normalized > 1 && normalized > 1e-9 ? 1 / normalized : 1;
-      return { fx: fxPure * scale, fy: lateralPure * scale, kappa };
+      const motionSign = Math.sign(vLong) || Math.sign(omega) || 0;
+      const bulldozing = contactPatch.bulldozingLimit * smoothstep(
+        0.5 * K_long, 2 * K_long, longitudinalShear,
+      );
+      const soilResistance = contactPatch.compactionResistance + bulldozing;
+      return {
+        fx: fxPure * scale - motionSign * soilResistance,
+        grossLongitudinalForce: fxPure * scale,
+        fy: lateralPure * scale,
+        kappa,
+        compactionResistance: contactPatch.compactionResistance,
+        bulldozingResistance: bulldozing,
+      };
     };
     // Solve the wheel speed over the full nonlinear slip curve by scanning
     // and bracketing. A local Newton solve can land on the unstable
@@ -1834,6 +1971,9 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     const slip = nextOmega * radius - vLong;
     wheel.lateralForce = fy;
     wheel.longitudinalForce = fx;
+    wheel.grossLongitudinalForce = solvedTire.grossLongitudinalForce;
+    wheel.compactionResistance = solvedTire.compactionResistance;
+    wheel.bulldozingResistance = solvedTire.bulldozingResistance;
     if (normalForce > 0) {
       const tireForce = tractionForward.clone().multiplyScalar(fx).addScaledVector(tractionSide, fy);
       // Apply tire forces at the filtered contact patch so chassis torque uses the correct lever arm.
@@ -1858,6 +1998,49 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     } else if (trace) {
       wheel._tireForce = { x: 0, y: 0, z: 0 };
     }
+    // Battery / motor energy bookkeeping. Positive mechanical power is
+    // motor-to-wheel drive; negative power is wheel-to-motor regeneration.
+    const motorShaftPower = (motorTorque * nextOmega)
+      / Math.max(VEHICLE_CONFIG.drivetrainEfficiency, 1e-6);
+    const electricalEfficiency = VEHICLE_CONFIG.motorEfficiency
+      * VEHICLE_CONFIG.controllerEfficiency;
+    const electricalPower = motorShaftPower >= 0
+      ? motorShaftPower / electricalEfficiency
+      : motorShaftPower * electricalEfficiency * VEHICLE_CONFIG.regenEfficiency;
+    const dtHours = dt / 3600;
+    if (electricalPower >= 0) {
+      const batteryWh = electricalPower * dtHours;
+      if (battery) {
+        battery.usedWh += batteryWh;
+        if (battery.capacityWh !== null) {
+          battery.energyWh = Math.max(0, battery.energyWh - batteryWh);
+        }
+      }
+      vehicle.motorEnergy.wheelDriveWh += motorTorque * nextOmega * dtHours;
+      vehicle.motorEnergy.motorDriveWh += motorShaftPower * dtHours;
+      vehicle.motorEnergy.batteryDrawWh += batteryWh;
+    } else {
+      const regenAtControllerWh = -electricalPower * dtHours;
+      const regenAfterChargeWh = regenAtControllerWh
+        * VEHICLE_CONFIG.batteryChargeEfficiency;
+      const acceptedWh = battery && battery.capacityWh !== null
+        ? Math.min(regenAfterChargeWh, Math.max(0, battery.capacityWh - battery.energyWh))
+        : regenAfterChargeWh;
+      if (battery) {
+        battery.regenWh += acceptedWh;
+        if (battery.capacityWh !== null) {
+          battery.energyWh = Math.min(
+            battery.capacityWh, battery.energyWh + acceptedWh,
+          );
+        }
+      }
+      vehicle.motorEnergy.wheelRegenWh += -motorTorque * nextOmega * dtHours;
+      vehicle.motorEnergy.motorRegenWh += -motorShaftPower * dtHours;
+      vehicle.motorEnergy.controllerRegenWh += regenAtControllerWh;
+      vehicle.motorEnergy.batteryRegenWh += acceptedWh;
+      vehicle.motorEnergy.batteryChargeLossWh += Math.max(0, regenAtControllerWh - acceptedWh);
+    }
+    vehicle.motorEnergy.brakeFrictionWh += Math.max(0, -brakeTorque * nextOmega * dtHours);
     wheel.angularVelocity = nextOmega;
     wheel.rotation += wheel.angularVelocity * dt;
     if (trace) trace.push({
@@ -1867,8 +2050,12 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
       compression, compressionVelocity, coilCompression, coilLength: kinematics.coilLength,
       motionRatio: kinematics.motionRatio, springForce, damperForce, normalForce, suspensionAxis: v3(up),
       suspensionForce: v3(up.clone().multiplyScalar(normalForce)),
-      tireForce: wheel._tireForce, tireApplicationPoint: v3(point), longitudinalForce: fx, lateralForce: fy,
-      slipAngle, slipRatio: wheel.slipRatio, steeringScale, motorTorque, brakeTorque,
+      tireForce: wheel._tireForce, tireApplicationPoint: v3(point),
+      longitudinalForce: fx, grossLongitudinalForce: solvedTire.grossLongitudinalForce,
+      compactionResistance: solvedTire.compactionResistance,
+      bulldozingResistance: solvedTire.bulldozingResistance,
+      lateralForce: fy, slipAngle, slipRatio: wheel.slipRatio,
+      steeringScale, motorTorque, regenTorque, brakeTorque,
       contactPatch: wheel.contactPatch,
     });
   }
@@ -1922,7 +2109,9 @@ export function resetWheelStates(vehicle) {
     wheel.suspensionLength = VEHICLE_CONFIG.restLength - staticSuspensionSag();
     wheel.normalLoad = 0; wheel.initializedContact = false; wheel.filteredNormal = { x: 0, y: 1, z: 0 }; wheel.dustSlip = 0;
     wheel.lateralSlip = 0; wheel.slipAngle = 0; wheel.slipRatio = 0;
-    wheel.lateralForce = 0; wheel.longitudinalForce = 0; wheel.prevNormalLoad = 0;
+    wheel.lateralForce = 0; wheel.longitudinalForce = 0;
+    wheel.grossLongitudinalForce = 0; wheel.compactionResistance = 0; wheel.bulldozingResistance = 0;
+    wheel.prevNormalLoad = 0;
     wheel.contactPoint = null; wheel.contactNormal = null;
     wheel.contactForward = null; wheel.contactSide = null;
   }

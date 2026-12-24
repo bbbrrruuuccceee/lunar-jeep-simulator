@@ -85,7 +85,7 @@ export class LunarRegolithSystem {
       transparent: true,
       depthWrite: false,
       blending: THREE.NormalBlending,
-      uniforms: { uPixelRatio: { value: Math.min(devicePixelRatio || 1, 1.7) } },
+      uniforms: { uPixelRatio: { value: Math.min(globalThis.devicePixelRatio || 1, 1.7) } },
       vertexShader: `
         attribute float aSize;
         attribute float aAlpha;

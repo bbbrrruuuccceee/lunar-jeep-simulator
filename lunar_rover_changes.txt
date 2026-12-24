@@ -1,9 +1,9 @@
 Lunar Rover Simulator — Change Summary
 =====================================
-Current version: V16.0 (lunar_rover_v16_0_regolith)
+Current version: V17.0 (lunar_rover_v17_0_motor_soil_battery)
 Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
 Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
-Browser cache-busting version: ?v=16.0
+Browser cache-busting version: ?v=17.0
 
 PHYSICS
 -------
@@ -166,6 +166,12 @@ VISUALS
   deposition, 0.5-2 cm track deformation with 30% berms, per-chunk shader
   displacement/deposit textures, dirty-chunk tracking and distance/active
   LOD.
+- V17.0 motor/soil/battery physics: finite low-speed motor torque, constant
+  power above base speed, motor-RPM limit, drivetrain/motor/controller
+  efficiency, implicit steering integrator, finite Apollo 8.712 kWh battery
+  with regen and charge limits, calibrated Bekker kc and shear-displacement
+  mobilization, compaction and LRV-calibrated bulldozing resistance with the
+  old rolling torque removed, and new motor/soil/timestep diagnostics.
 - Front belly panel, simple tube lower/upper A-arms, knuckles, hubs, coilovers,
   chassis braces and rear crossmember retained. No tie rods or A-arm plates.
 
@@ -195,7 +201,7 @@ RECORD / REPLAY
 README / IMAGES
 ---------------
 - README.txt is replaced by README.md so GitHub renders Markdown and images.
-  The full version history is newest-first (currently V16.0 down to V7.1).
+  The full version history is newest-first (currently V17.0 down to V7.1).
 - media/ contains generated captures: rover hero, front suspension detail with
   the wheel removed, suspension working on the wave section, the 148 m
   test-track elevation profile, a 3D track overview and the 445-stone pile.
@@ -209,23 +215,24 @@ BUILD / UI
 - Project license: Apache License 2.0, copyright 2026 ASDFGhost. Added the full
   LICENSE text, a License section in README.md, and package.json author/license
   metadata.
-- Version text/title/footer updated to V16.0; all local module imports carry
-  ?v=16.0 cache-busting query strings.
+- Version text/title/footer updated to V17.0; all local module imports carry
+  ?v=17.0 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.
-- Tests are in diagnostics/*.mjs. Full suite passes after V16.0:
+- Tests are in diagnostics/*.mjs. Full suite passes after V17.0:
   terrain_audit, vehicle_visual_audit, suspension_connection_audit,
   wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
   drivetrain_traction_test, front_grip_test, high_speed_grip_test,
   steering_ffb_test, suspension_arb_test, suspension_types_test,
   rock_impact_test, stone_pile_test, stone_drive_test, reverse_drive_test,
-  contact_grip_test, rock_pile_cull_test.
+  contact_grip_test, rock_pile_cull_test, motor_energy_test,
+  soil_terramechanics_test, timestep_convergence_test.
 
 BACKUPS
 -------
 - Current version stays uncompressed at:
-  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v16_0_regolith
+  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v17_0_motor_soil_battery
 - All previous versions are archived in:
   /Users/bruceyan/Downloads/lunar rover sim/archive
-  (116 archives, maximum-compression .7z / .xz; validated with integrity tests).
+  (117 archives, maximum-compression .7z / .xz; validated with integrity tests).
 - Note: index.html cannot be opened directly via file:// because ES modules and
   fetch of GLB/textures are blocked; use a local HTTP server such as start_local.py.

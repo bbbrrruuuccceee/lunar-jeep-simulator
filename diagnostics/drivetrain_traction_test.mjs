@@ -21,8 +21,9 @@ function makeWorld(heightAt = () => 0, seed = 'drivetrain-test') {
   return { world, terrain, chassis, vehicle, startY };
 }
 
-// 1. Flat 0 -> 30 km/h acceleration from the 5 kW power-only drivetrain.
-//    Torque is P / omega; there is no wheel-torque, wheel-speed or traction-control cap.
+// 1. Flat 0 -> 30 km/h acceleration from the 5 kW motor-curve drivetrain.
+//    This checks the calibrated finite-torque/constant-power curve, not the old
+//    unbounded P/omega model; the dedicated motor curve test checks its limits.
 const accel = makeWorld();
 accel.vehicle.captureTrace = true;
 let t30 = null;
@@ -150,7 +151,7 @@ const checks = {
   rearStaysPlantedUnderPower: accelResult.rearNormalLoadN > 1150 && accelResult.rearNormalLoadN > accelResult.frontNormalLoadN,
   rearSlipStaysPhysical: accelResult.averageRearSlipRatio >= 0
     && accelResult.averageRearSlipRatio < 0.35 && accelResult.maxRearSlipRatio < 2.0,
-  powerOnlyDrivetrain: !['maxTotalWheelTorque', 'maxWheelAngularSpeed', 'maxSpeed',
+  motorCurveWithoutLegacyCaps: !['maxTotalWheelTorque', 'maxWheelAngularSpeed', 'maxSpeed',
     'tractionControlThreshold'].some(key => key in VEHICLE_CONFIG),
   noRockReactionCap: !('rockReactionCap' in VEHICLE_CONFIG),
   wheelPowerRespectsRating: accelResult.maxWheelPowerW > VEHICLE_CONFIG.maxDrivePower * 0.5
@@ -174,8 +175,13 @@ console.log(JSON.stringify({
     maxDrivePower: VEHICLE_CONFIG.maxDrivePower,
     nominalHorsepower: +(VEHICLE_CONFIG.maxDrivePower / 745.7).toFixed(1),
     powerPerWheelW: +(VEHICLE_CONFIG.maxDrivePower / 4).toFixed(0),
-    maxWheelTorqueCap: VEHICLE_CONFIG.maxTotalWheelTorque ?? null,
-    maxWheelSpeedCap: VEHICLE_CONFIG.maxWheelAngularSpeed ?? null,
+    motorMaxRpm: VEHICLE_CONFIG.motorMaxRpm,
+    gearRatio: VEHICLE_CONFIG.gearRatio,
+    motorBaseSpeedFraction: VEHICLE_CONFIG.motorBaseSpeedFraction,
+    drivetrainEfficiency: VEHICLE_CONFIG.drivetrainEfficiency,
+    motorEfficiency: VEHICLE_CONFIG.motorEfficiency,
+    controllerEfficiency: VEHICLE_CONFIG.controllerEfficiency,
+    batteryEnergyWh: VEHICLE_CONFIG.batteryEnergyWh,
     tractionControl: 'none',
   },
 }, null, 2));

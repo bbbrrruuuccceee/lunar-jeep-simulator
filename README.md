@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V16.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V17.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -54,16 +54,16 @@ The Apollo profile uses these published LRV values:
 | LRV item | Published value | In this build |
 | --- | --- | --- |
 | Operational mass | 725 kg loaded (209 kg dry) | 725 kg |
-| Drive | 4 × 190 W = 760 W, one motor per wheel | 760 W, 50/50 front/rear |
+| Drive | 4 × 190 W = 760 W at 10,000 rpm, one motor per wheel, 80:1 harmonic drive | 190 W motor shaft per wheel, finite torque/constant-power curve, 0.85 drivetrain efficiency |
 | Wheels | 0.81 m diameter × 0.23 m width | Physics and visible wire wheels |
-| Suspension rate | 15 lbf/in ≈ 2627 N/m, 6 in jounce / 4 in rebound | 2627 N/m spring; shared 0.257 m / 0.075 m travel geometry |
+| Suspension rate | 15 lbf/in ≈ 2627 N/m, 6 in jounce / 4 in rebound | 2627 N/m equivalent wheel rate; shared 0.257 m / 0.075 m travel geometry |
 | Steering | Four-wheel steering, front and rear opposing | Rear wheels steer opposite the front |
 | Ground clearance | 14 in (0.356 m) fully loaded | Visual frame lowered to ≈0.39 m; shared physics hardpoints unchanged |
-| Design top speed | 13 km/h (mission maxima 13–17 km/h) | Motor-speed fade at 13 km/h |
-| Lunar regolith | φ = 35°, c = 1.6 kPa, kφ = 8.2 × 10⁵ N/m³ | Used by the live contact model |
-| Battery / range | 2 × 36 V × 121 A·h = 8.712 kWh, 92 km | Documented; battery state of charge is not simulated |
+| Design top speed | 13 km/h (mission maxima 13–17 km/h) | Controller continuous-speed taper at 13 km/h; motor no-load limit 10,000 rpm / 80:1 (≈19 km/h) |
+| Lunar regolith | φ = 35°, c = 1.6 kPa, kφ = 8.2 × 10⁵ N/m³, kc ≈ 2.8 kN/m² | Used by contact patch, shear and motion-resistance models |
+| Battery / range | 2 × 36 V × 121 A·h = 8.712 kWh, 92 km | Finite 8.712 kWh battery; discharge, regen, charge limits and state of charge are simulated; range is not calibrated |
 
-Not yet matched: the LRV's 3.1 m length / 2.3 m wheelbase / 1.83 m width, the double-torsion-bar suspension layout, and the published 6 in / 4 in travel limits.
+Not yet matched: the LRV's 3.1 m length / 2.3 m wheelbase / 1.83 m width, the physical double-torsion-bar layout (its equivalent wheel rate is used), the published 6 in / 4 in travel limits, unsprung vertical wheel mass, and a fully rigid-versus-wire-mesh contact patch (wire-mesh compliance is calibrated only in the motion-resistance effective sinkage).
 
 Sources: [NASA LRV mobility data](https://ntrs.nasa.gov/api/citations/20250003470/downloads/Mobility%20Test%20Best%20Practices%20-%20STRIVES%20July2025.pdf?attachment=true), [NASA LRV operations handbook](https://www.nasa.gov/wp-content/uploads/static/history/alsj/LRV_OpsNAS8-25145.pdf), [NASA Apollo 17 mission report](http://www.ibiblio.org/apollo/Documents/1APOLLO17.pdf), [Delco Apollo 17 LRV booklet](https://www.ibiblio.org/apollo/Documents/apollo_17_delco_booklet.pdf), and [NASA Apollo 17 soil mechanics](https://www.nasa.gov/wp-content/uploads/static/history/alsj/WOTM//a17psr_Section8_SoilMechanics.pdf).
 
@@ -75,11 +75,14 @@ There is no global friction coefficient, `mu*N` limit or Simulation/Realistic gr
 - The 13 suspension/contact rays also measure the footprint's plane residual roughness and coverage. Rougher terrain reduces the live contact fraction; slopes change the terrain-normal load.
 - Contact pressure and Mohr-Coulomb shear strength follow from the actual patch: `τ = c + p·tan(φ)` with the regolith cohesion and friction angle in `REGOLITH`.
 - The longitudinal and lateral traction limits both come from the live contact area and shear strength. Lateral grip is not a separate fixed coefficient.
-- Peak longitudinal slip ratio and lateral slip angle are derived from the live contact length and the regolith shear-deformation lengths, then feed the existing combined-slip friction circle.
+- Shear mobilization uses the contact-patch shear displacement `j = slip × contactLength` and the calibrated shear-deformation lengths (`K_long = 30 mm`, `K_lat = 25 mm`); the arctan/sine curve is a smooth Janosi–Hanamoto/Bekker-style buildup, not a fixed friction coefficient.
+- Bekker pressure–sinkage now includes the cohesive modulus `kc = 2.8 kN/m²` as well as `kφ = 8.2×10⁵ N/m³`, with the documented `n = 1` lunar-soil exponent.
+- Motion resistance adds compaction resistance `Rc = b (kc/b + kφ) z_eff^(n+1)/(n+1)` and LRV-calibrated bulldozing resistance. `z_eff` is capped at the measured Apollo LRV track depth (1.25 cm) because the rigid-wheel patch overpredicts the flexible wire-mesh wheel's sinkage. The old generic rolling-resistance torque was removed so soil compaction/bulldozing are not counted twice.
+- Bulldozing is mobilized gradually by longitudinal shear displacement; at low slip it is negligible, and it grows only when the contact patch is actually shearing soil.
 
 Changing load transfer, dropping onto a slope, landing after a jump or crossing rough terrain therefore changes the contact patch and both traction limits continuously. Both rovers use this same model, but each has its own independent suspension state.
 
-Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip coefficient remains, that each wheel has a live contact patch, that longitudinal and lateral limits are computed from it, and that contact area grows with normal load.
+Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip coefficient remains, that each wheel has a live contact patch, that longitudinal and lateral limits are computed from it, and that contact area grows with normal load. `node diagnostics/soil_terramechanics_test.mjs` checks the calibrated compaction and bulldozing terms, shear-displacement mobilization, net-force accounting, no static creep, and repeated-pass/deposit persistence in the visual regolith layer.
 
 ## Regolith
 
@@ -168,12 +171,20 @@ Validation: `node diagnostics/rock_pile_cull_test.mjs` checks the 445 loaded bod
 
 ## Drivetrain and acceleration
 
-- The **only drivetrain rating is 5 kW (6.7 hp) of total mechanical power**. The four wheel motors are 1.25 kW each, with the existing 40/60 front/rear split (2 kW front axle, 3 kW rear axle).
-- Wheel torque is calculated as **P / ω** at each wheel. There is no wheel-torque ceiling, no wheel-speed cap, no torque trim, no grade boost and no synthetic speed taper.
-- At a standstill the power-only model is limited by tire grip rather than by a torque specification, so full throttle can spin the wheels.
-- No linear drag is applied: the Moon has no atmosphere. Speed is not hard-capped; on a flat surface the rover reaches about 59 km/h after 60 s and is still accelerating as power permits.
-- Measured 0–30 km/h: **15.35 s**, average drive force about 949 N, with the total measured wheel power staying at about the 5 kW rating.
-- A 30% slope gains 3.15 m in 5 s and exits at 11.8 km/h.
+- The Scrambler's four motor shafts are rated at **5 kW total** (1.25 kW average per wheel), with the existing 40/60 front/rear split (2 kW front axle, 3 kW rear axle). Its motor curve has a finite low-speed torque plateau, constant mechanical power above its base speed, and a hard no-load speed. The Scrambler's motor/gearing assumptions are **6,000 rpm, 25:1, 0.20 base-speed fraction, 0.90 drivetrain efficiency**; these are estimates because the fictional vehicle has no published motor data.
+- Apollo uses the published **4 × 190 W at 10,000 rpm, 80:1** motor set. Its low-speed torque plateau is set by the assumed 0.28 base-speed fraction and 0.85 drivetrain efficiency; the 13 km/h controller continuous-speed taper remains.
+- Motor and controller efficiencies are 0.85 / 0.95. The motor curve limits both motoring and regeneration. Regen is blended with friction braking at a 0.45 motor-torque fraction, 0.65 regen efficiency and 0.95 battery charge efficiency, and it is refused when the battery is full.
+- No linear drag is applied: the Moon has no atmosphere. The Scrambler's motor no-load speed is about 39.8 km/h before soil resistance; it reaches 30 km/h at 17.58 s and gains 1.95 m on a 30% slope in 5 s, exiting at 9.6 km/h.
+- Apollo has the published 8.712 kWh finite battery (8712 Wh). Battery energy, used/recovered charge and conversion losses are tracked independently for each rover; switching vehicles does not reset them.
+- Measured Apollo: 11.81 km/h after 8 s from rest, 1.92 m gained on the 30% slope in 8 s, and 0.073 Wh recovered during a 2.5 s regenerative stop from 11.8 km/h (the rest went to friction braking).
+
+## Model assumptions and remaining approximations
+
+- Scrambler motor speed/gearing and efficiencies are estimated and documented in Drivetrain and acceleration.
+- Apollo motor RPM/gear ratio, wheel data, mass and battery are published; its base-speed fraction and drivetrain/motor efficiencies are estimates.
+- Apollo motion resistance uses the measured LRV track sinkage as an effective flexible-wheel calibration; the traction contact patch itself is still a rigid-wheel Bekker patch.
+- The physical double-torsion-bar layout is represented by its equivalent wheel rate; unsprung vertical wheel mass is not yet modeled. Wheel rotational inertia, loss of contact, true suspension linkage geometry, damping, travel limits and progressive bump stops are modeled.
+- Rutting/deposits persist in the V16 regolith visual layer; the vehicle force model is memoryless with respect to previous passes.
 
 ## Diagnostics
 
@@ -181,6 +192,9 @@ Run any diagnostic from the project root with Node:
 
 ```bash
 node diagnostics/drivetrain_traction_test.mjs
+node diagnostics/motor_energy_test.mjs
+node diagnostics/soil_terramechanics_test.mjs
+node diagnostics/timestep_convergence_test.mjs
 node diagnostics/steering_ffb_test.mjs
 node diagnostics/suspension_arb_test.mjs
 node diagnostics/contact_grip_test.mjs
@@ -202,6 +216,15 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V17.0 motor, soil and battery physics
+
+- Replaced the unlimited P/ω low-speed motor with finite low-speed torque, constant power above base speed, a motor-RPM limit, drivetrain/motor/controller efficiency, and an implicit steering integrator that makes 120/240/480 Hz runs converge.
+- Added finite 8.712 kWh Apollo battery state with discharge, regenerative braking, charge limits and per-wheel electrical/mechanical energy accounting.
+- Calibrated the Bekker pressure–sinkage model with kc, added shear-displacement-derived traction buildup, compaction and LRV-calibrated bulldozing resistances, and removed the old generic rolling-resistance torque so soil resistance is not double counted.
+- Added diagnostics for motor/energy/uphill/braking/4WS independence, soil terramechanics/repeated passes, and timestep convergence.
+- Measured before/after: Scrambler 0–30 km/h 15.83 s → 17.58 s; max wheel power 5110 W → 4508 W; 30% slope 2.70 m/11.2 km/h → 1.95 m/9.6 km/h; average rear slip 0.048 → 0.010. Apollo reaches 11.81 km/h by 8 s and climbs 1.92 m of 30% slope in 8 s. The 120/240/480 Hz Apollo runs reach 6.012 / 6.010 / 6.009 km/h after 3 s.
+- Remaining approximations: unsprung vertical wheel mass, exact Apollo wheelbase/track geometry, physical torsion-bar layout and full wire-mesh contact compliance. Permanent rutting/disturbance is recorded by the V16 regolith visual layer; the vehicle contact patch remains on the analytic terrain.
 
 ### V16.0 physically based lunar regolith
 - Removed the old precomputed dust sprite trail.
@@ -682,7 +705,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V16.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V17.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 
