@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=13.1';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=14.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -14,9 +14,10 @@ import {
   RolloverRecovery,
   setSuspensionMode,
   refreshSuspensionSetup,
-} from './vehicle.js?v=13.1';
-import { RoverCamera } from './camera.js?v=13.1';
-import { loadMoonRock } from './rockModel.js?v=13.1';
+  applyVehicleProfile,
+} from './vehicle.js?v=14.0';
+import { RoverCamera } from './camera.js?v=14.0';
+import { loadMoonRock } from './rockModel.js?v=14.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -246,6 +247,7 @@ function initializePhysics() {
   vehicleRigs = {};
   for (const mode of Object.keys(VEHICLE_SPAWNS)) {
     const spawn = VEHICLE_SPAWNS[mode];
+    applyVehicleProfile(mode);
     const startY = vehicleSpawnHeight(
       (x, z) => lunarWorld.heightAt(x, z), spawn.x, spawn.z,
     );
@@ -261,6 +263,7 @@ function initializePhysics() {
   const activeRig = vehicleRigs[vehicleMode];
   chassis = activeRig.chassis;
   vehicle = activeRig.vehicle;
+  applyVehicleProfile(vehicleMode);
   physicsWorld.step(); // build Rapier broadphase before the first suspension ray sample
   lunarWorld.updateRockPile(VEHICLE_SPAWNS[vehicleMode].x, VEHICLE_SPAWNS[vehicleMode].z);
   loadActiveRuntime();
@@ -564,6 +567,7 @@ function applyVehicleMode(mode) {
     nextRig.chassis.resetTorques(true);
     chassis = nextRig.chassis;
     vehicle = nextRig.vehicle;
+    applyVehicleProfile(mode);
     const p = chassis.translation();
     lunarWorld.updateAround(p.x, p.z, physicsWorld);
     lunarWorld.updateRockPile(p.x, p.z);

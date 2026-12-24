@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=13.1';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -735,6 +735,13 @@ export function createApolloVehicleVisual(THREE, scene) {
     }
   };
   for (const wheel of wheels) buildMeshWheel(wheel.group);
+  const apolloRadiusScale = (APOLLO_LRV_SPECS.wheelDiameterM * 0.5) / 0.44;
+  const apolloWidthScale = APOLLO_LRV_SPECS.wheelWidthM / 0.32;
+  for (const wheel of wheels) {
+    wheel.group.scale.set(
+      apolloRadiusScale, apolloRadiusScale, apolloWidthScale,
+    );
+  }
 
   // Open tubular chassis with a low equipment deck.
   for (const side of [-1, 1]) {
@@ -890,9 +897,9 @@ export function createApolloVehicleVisual(THREE, scene) {
 // friction coefficients): traction is derived every step from the live wheel
 // load, the live contact patch and Mohr-Coulomb shear strength.
 export const REGOLITH = Object.freeze({
-  bearingModulus: 2.0e6, // N/m^3 pressure-sinkage stiffness
-  cohesion: 900, // Pa
-  frictionAngle: 0.60, // rad, about 34 degrees
+  bearingModulus: 8.2e5, // N/m^3, JSC-1A/Apollo-era lunar soil k_phi
+  cohesion: 1600, // Pa, Apollo in-situ shear strength
+  frictionAngle: 0.610865, // rad, 35 degrees from LRV track analysis
   longitudinalShearDeformation: 0.030, // m
   lateralShearDeformation: 0.025, // m
   roughnessScale: 0.055, // m local footprint roughness
@@ -934,6 +941,26 @@ export const VEHICLE_CONFIG = {
   maxDrivePower: 5000, maxBrakeTorque: 800, maxSteerAngle: 0.68,
 };
 
+// Official Apollo Lunar Roving Vehicle values used by the Apollo profile.
+// These are the vehicle's operating values, not arbitrary tire-grip inputs.
+export const APOLLO_LRV_SPECS = Object.freeze({
+  dryMassKg: 209, operationalMassKg: 725,
+  driveMotorCount: 4, motorPowerEachW: 190, totalDrivePowerW: 760,
+  motorMaxRpm: 10000, gearRatio: 80,
+  designTopSpeedKmh: 13,
+  wheelDiameterM: 0.81, wheelWidthM: 0.23,
+  springRateNm: 2627, jounceM: 0.1524, reboundM: 0.1016,
+  batteryVoltageV: 36, batteryCapacityAh: 121, batteryCount: 2,
+  batteryEnergyWh: 8712, rangeKm: 92,
+});
+
+// Snapshot of the original Scrambler setup. Profiles are full configs so a
+// switch back cannot leave Apollo-only values such as a wheel-speed limit.
+const BASE_VEHICLE_CONFIG = Object.freeze({
+  ...VEHICLE_CONFIG,
+  emDamper: Object.freeze({ ...VEHICLE_CONFIG.emDamper }),
+});
+
 // Suspension presets. Earth mode scales spring, damping, bump-stop and
 // anti-roll rates for 1 g while keeping the same static ride height. The
 // electromagnetic damper resistance is chosen for roughly the same damping
@@ -961,8 +988,47 @@ export const SUSPENSION_MODES = {
   },
 };
 
+const APOLLO_SPRING_SCALE = SUSPENSION_MODES.earth.springRate
+  / SUSPENSION_MODES.moon.springRate;
+const APOLLO_SUSPENSION_MODES = Object.freeze({
+  moon: Object.freeze({
+    ...SUSPENSION_MODES.moon,
+    springRate: APOLLO_LRV_SPECS.springRateNm,
+    springPreload: 0,
+  }),
+  earth: Object.freeze({
+    ...SUSPENSION_MODES.earth,
+    springRate: APOLLO_LRV_SPECS.springRateNm * APOLLO_SPRING_SCALE,
+    springPreload: 0,
+  }),
+});
+
+export const VEHICLE_PROFILES = Object.freeze({
+  scrambler: BASE_VEHICLE_CONFIG,
+  apollo: Object.freeze({
+    ...BASE_VEHICLE_CONFIG,
+    emDamper: BASE_VEHICLE_CONFIG.emDamper,
+    mass: APOLLO_LRV_SPECS.operationalMassKg,
+    maxDrivePower: APOLLO_LRV_SPECS.totalDrivePowerW,
+    frontDriveShare: 0.50,
+    wheelRadius: APOLLO_LRV_SPECS.wheelDiameterM * 0.5,
+    tireWidth: APOLLO_LRV_SPECS.wheelWidthM,
+    maxWheelAngularSpeed: (APOLLO_LRV_SPECS.designTopSpeedKmh / 3.6)
+      / (APOLLO_LRV_SPECS.wheelDiameterM * 0.5),
+  }),
+});
+
+let activeVehicleProfile = 'scrambler';
+let activeSuspensionMode = 'moon';
+
+function suspensionPresetFor(vehicleMode, mode) {
+  const presets = vehicleMode === 'apollo' ? APOLLO_SUSPENSION_MODES : SUSPENSION_MODES;
+  return presets[mode] ?? presets.moon;
+}
+
 export function setSuspensionMode(mode) {
-  const preset = SUSPENSION_MODES[mode] ?? SUSPENSION_MODES.moon;
+  activeSuspensionMode = mode in SUSPENSION_MODES ? mode : 'moon';
+  const preset = suspensionPresetFor(activeVehicleProfile, activeSuspensionMode);
   VEHICLE_CONFIG.springRate = preset.springRate;
   VEHICLE_CONFIG.springPreload = preset.springPreload;
   VEHICLE_CONFIG.bumpRate = preset.bumpRate;
@@ -975,6 +1041,19 @@ export function setSuspensionMode(mode) {
   VEHICLE_CONFIG.antiRollDampingRear = preset.antiRollDampingRear;
   VEHICLE_CONFIG.emDamper = { ...preset.emDamper };
   return preset;
+}
+
+// Apply one rover's full physical profile. Only the active rover is stepped,
+// so a single live VEHICLE_CONFIG can be swapped safely when selecting it.
+export function applyVehicleProfile(mode) {
+  const profile = VEHICLE_PROFILES[mode] ?? VEHICLE_PROFILES.scrambler;
+  activeVehicleProfile = mode in VEHICLE_PROFILES ? mode : 'scrambler';
+  for (const [key, value] of Object.entries(profile)) {
+    VEHICLE_CONFIG[key] = key === 'emDamper' ? { ...value } : value;
+  }
+  if (!('maxWheelAngularSpeed' in profile)) delete VEHICLE_CONFIG.maxWheelAngularSpeed;
+  setSuspensionMode(activeSuspensionMode);
+  return profile;
 }
 
 // Recompute the existing vehicle's coilover setup after a mode change without
@@ -1561,6 +1640,14 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     // wheel-torque ceiling. At zero speed the model is traction-limited.
     const powerTorque = motorPower / Math.max(Math.abs(wheel.angularVelocity), 1e-4);
     let torqueDemand = controls.throttle * powerTorque;
+    const wheelSpeedLimit = VEHICLE_CONFIG.maxWheelAngularSpeed;
+    if (wheelSpeedLimit && controls.throttle) {
+      const fadeWindow = Math.max(wheelSpeedLimit * 0.12, 1e-4);
+      const available = clamp(
+        (wheelSpeedLimit - Math.abs(wheel.angularVelocity)) / fadeWindow, 0, 1,
+      );
+      torqueDemand *= available;
+    }
     const lateralLimit = contactPatch.lateralLimit;
     const longitudinalLimit = contactPatch.longitudinalLimit;
     const radius = VEHICLE_CONFIG.wheelRadius;
