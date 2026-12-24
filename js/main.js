@@ -4,6 +4,7 @@ import { hashString, randAt, FlatLunarWorld } from './world.js?v=10.57';
 import {
   createVehiclePhysics,
   createVehicleVisual,
+  createApolloVehicleVisual,
   refreshVehicle,
   resetVehicleOnPlane,
   resetWheelStates,
@@ -32,6 +33,7 @@ const stateReadout = document.querySelector('#state');
 const recoveryIndicator = document.querySelector('#recovery');
 const cameraButton = document.querySelector('#cameraToggle');
 const suspensionButton = document.querySelector('#suspensionToggle');
+const vehicleButton = document.querySelector('#vehicleToggle');
 const gripButton = document.querySelector('#gripToggle');
 const recordButton = document.querySelector('#recordButton');
 const replayButton = document.querySelector('#replayButton');
@@ -40,6 +42,8 @@ const resetButton = document.querySelector('#resetVehicle');
 let seedText = seedInput.value;
 let seed = hashString(seedText);
 let renderer, scene, camera, roverModel, lunarWorld, cameraRig, sun, sunTarget;
+let vehicleModels = null;
+let vehicleMode = 'scrambler';
 let physicsWorld, chassis, vehicle, dustSystem, lastSafe = { x: 0, z: 0 };
 let moonRockAsset = null;
 let physicsReady = false;
@@ -185,7 +189,12 @@ function setupGraphics() {
 
   addStars();
   lunarWorld = new FlatLunarWorld({ THREE, RAPIER, scene });
-  roverModel = createVehicleVisual(THREE, scene);
+  vehicleModels = {
+    scrambler: createVehicleVisual(THREE, scene),
+    apollo: createApolloVehicleVisual(THREE, scene),
+  };
+  vehicleModels.apollo.rover.visible = false;
+  roverModel = vehicleModels.scrambler;
   cameraRig = new RoverCamera(THREE, camera);
   dustSystem = createDustSystem(THREE, scene);
   resize();
@@ -507,6 +516,26 @@ function toggleGripMode() {
   applyGripMode(gripMode === 'realistic' ? 'simulation' : 'realistic');
 }
 
+function applyVehicleMode(mode) {
+  if (!vehicleModels || !vehicleModels[mode]) return;
+  for (const [key, model] of Object.entries(vehicleModels)) {
+    model.rover.visible = key === mode;
+  }
+  roverModel = vehicleModels[mode];
+  vehicleMode = mode;
+  vehicleButton.textContent = mode === 'apollo' ? 'Vehicle: Apollo LRV' : 'Vehicle: Scrambler';
+  vehicleButton.setAttribute('aria-pressed', String(mode === 'apollo'));
+  if (physicsReady && chassis && vehicle) {
+    refreshVehicle(THREE, roverModel, chassis, vehicle,
+      steeringInput * 0.58, steeringWheelAngle);
+  }
+}
+
+function toggleVehicle() {
+  if (replay) return;
+  applyVehicleMode(vehicleMode === 'apollo' ? 'scrambler' : 'apollo');
+}
+
 function resetVehicleNow() {
   if (!physicsReady || !chassis) return;
   const p = chassis.translation();
@@ -598,6 +627,7 @@ function installPhotoMode() {
     },
     setSuspensionMode(mode) { applyMode(mode); refreshSuspensionSetup(vehicle); },
     setGripMode(mode) { applyGripMode(mode); },
+    setVehicle(mode) { applyVehicleMode(mode); },
     state() {
       const p = chassis.translation();
       const v = chassis.linvel();
@@ -611,6 +641,7 @@ function installPhotoMode() {
           steerAngle: wheel.steerAngle,
         })),
         gripMode,
+        vehicleMode,
         tireMu: VEHICLE_CONFIG.tireMu,
         tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
         rockPile: lunarWorld.getRockPileStatus(),
@@ -622,6 +653,7 @@ function installPhotoMode() {
 
 function connectControls() {
   replayButton.disabled = true;
+  applyVehicleMode(vehicleMode);
   applyGripMode(gripMode);
   document.querySelector('#generate').addEventListener('click', () => {
     if (!replay) resetWorld();
@@ -634,6 +666,7 @@ function connectControls() {
   });
   cameraButton.addEventListener('click', toggleCamera);
   suspensionButton.addEventListener('click', toggleMode);
+  vehicleButton.addEventListener('click', toggleVehicle);
   gripButton.addEventListener('click', toggleGripMode);
   recordButton.addEventListener('click', toggleRecording);
   replayButton.addEventListener('click', startReplay);
@@ -664,6 +697,10 @@ function connectControls() {
     }
     if (event.key.toLowerCase() === 'c' && document.activeElement !== seedInput) {
       toggleCamera();
+      return;
+    }
+    if (event.key.toLowerCase() === 'v' && document.activeElement !== seedInput) {
+      if (!event.repeat) toggleVehicle();
       return;
     }
     if (event.key.toLowerCase() === 'g' && document.activeElement !== seedInput) {

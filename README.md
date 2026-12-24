@@ -1,6 +1,6 @@
-# Lunar Jeep · Dust-Grey Scrambler SRT
+# Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V10.57** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V10.57** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, two selectable vehicle bodies, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -23,10 +23,24 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 - **Space** — brake
 - **R** — reset the rover upright at the last safe position
 - **C** — switch between Chase and FPV camera
+- **V** — switch between the Scrambler SRT and the Apollo-style LRV body
 - **G** — switch tire grip between Simulation and Realistic lunar regolith (the HUD button shows the active mode)
 - **Drag** — orbit the Chase camera; in FPV, drag to look around
 - **Record / Replay** — capture and replay a driving segment; Backspace exits replay
 - Seed buttons — regenerate the infinite terrain; the 148 m test track is identical for every seed
+
+## Vehicles
+
+Use the HUD **Vehicle** button or **V** to switch bodies:
+
+- **Scrambler SRT** — the original dust-grey pickup body.
+- **Apollo LRV** — an Apollo-era lunar roving vehicle: open tubular chassis, wire-mesh wheels, two seats, T-handle controller, gold-foil equipment boxes and the high-gain dish/umbrella antenna.
+
+Switching is visual only. Both bodies are driven by the exact same 2000 kg physical chassis, wheel positions, double-wishbone suspension, tire model, drivetrain, steering and grip modes. The switch does not regenerate terrain, reset the vehicle or change any force.
+
+![Apollo-style LRV body](media/apollo-lrv.jpg)
+
+*The Apollo LRV body uses the same physical rover as the Scrambler; only the visual shell differs.*
 
 ## Tire grip modes
 
@@ -161,11 +175,12 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 
 ## Version history (newest first)
 
-### V10.57 grip modes, rock-pile culling and stance refresh
+### V10.57 grip modes, rock-pile culling, stance refresh and Apollo LRV
 
 - Added live **Simulation / Realistic** tire-grip modes (HUD button or G): Simulation keeps μ_lat 2.20 / μ_long 1.40; Realistic uses lunar-regolith μ ≈ 0.55 / 0.55. The 40/60 AWD split, friction-circle clamp, peak-slip curves and self-aligning torque all use the active pair.
 - Added distance-culled rock-pile management: 445 bodies deactivate beyond 110 m and reactivate at 80 m, hold far stones as fixed supports, and convert/wake only stones within 8 m with zero velocities.
 - Stance/body refresh: track 1.68 m with tire outer faces about 5 cm outside the body, a raised/shortened skid plate and tucked rear bumper/hitch, no remaining flare/liner arcs, a narrowed bed with boxy wheelhouse tops, dust-grey page/README descriptions, a ventless sculpted hood, and curved shoulder fairings from the fender tops into the hood.
+- Added an Apollo LRV visual variant selectable with the HUD Vehicle button or V. It keeps the identical physical chassis, wheel/suspension hardpoints, tire model and drivetrain; only the visual shell and wire-mesh wheels differ.
 - Diagnostics: added `grip_modes_test` and `rock_pile_cull_test`; the grip-sensitive tests accept `GRIP_MODE=simulation|realistic`. The suite now has 18 tests.
 
 ### V10.56 power-only drivetrain, no torque or speed caps

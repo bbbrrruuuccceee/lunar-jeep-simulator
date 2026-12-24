@@ -512,6 +512,9 @@ export function createVehicleVisual(THREE, scene) {
   steeringWheel.add(new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), finish.hub));
   addBeam(rover, new THREE.Vector3(0.43, 0.18, -0.34), new THREE.Vector3(0.20, 0.11, -0.34), 0.022, finish.rim);
 
+  // Everything built so far is Scrambler bodywork. The wheel/suspension
+  // hardware added after this marker is shared by the alternate body shell.
+  rover.userData.bodyChildren = rover.children.slice();
   for (const wheel of WHEEL_LAYOUT) {
     const group = new THREE.Group(); group.position.set(wheel.x, wheelCenterY, wheel.z);
     rover.add(group); makeTire(THREE, addBeam, group, 1, finish);
@@ -615,6 +618,207 @@ export function createVehicleVisual(THREE, scene) {
     if (object.isMesh) { object.castShadow = true; object.receiveShadow = true; }
   });
   return { rover, wheels, steeringWheel };
+}
+
+// Apollo-era lunar roving vehicle body. It deliberately reuses the exact
+// Scrambler wheel/suspension hardware and physical vehicle, swapping only the
+// visual shell: open tubular frame, wire-mesh wheels, two seats, a T-handle
+// controller, gold-foil equipment boxes and the high-gain antenna.
+export function createApolloVehicleVisual(THREE, scene) {
+  const model = createVehicleVisual(THREE, scene);
+  const { rover, wheels } = model;
+
+  // createVehicleVisual records the Scrambler body children immediately
+  // before it adds the shared wheel/suspension hardware.
+  for (const child of rover.userData.bodyChildren ?? []) rover.remove(child);
+
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const apolloMetal = material(THREE, 0xb9bcb8, 0.58, 0.32);
+  const apolloDark = material(THREE, 0x25292c, 0.82, 0.12);
+  const apolloWhite = material(THREE, 0xd9d5ca, 0.72, 0.10);
+  const apolloGold = material(THREE, 0xb48b47, 0.60, 0.42);
+  const apolloSeat = material(THREE, 0x202428, 0.95, 0.02);
+  const apolloWheelMetal = material(THREE, 0x999da0, 0.54, 0.38);
+  const apolloSpring = material(THREE, 0xa7aaab, 0.38, 0.50);
+  const apolloDish = material(THREE, 0xd6d2c6, 0.64, 0.22);
+  apolloDish.side = THREE.DoubleSide;
+  apolloDish.flatShading = false;
+  apolloDish.needsUpdate = true;
+  const tube = (a, b, radius, mat = apolloMetal) => beam(THREE, rover, a, b, radius, mat);
+
+  // Give the shared wishbone/coilover hardware an Apollo-style material set.
+  for (const part of rover.userData.suspension ?? []) {
+    const materials = {
+      coil: apolloSpring,
+      damperBody: apolloDark,
+      damperRod: apolloMetal,
+      lowerArmFront: apolloMetal,
+      lowerArmRear: apolloMetal,
+      upperArm: apolloMetal,
+      upperArmRear: apolloMetal,
+      upright: apolloDark,
+      hubSpindle: apolloMetal,
+      lowerMount: apolloMetal,
+      lowerBallJoint: apolloMetal,
+      upperBallJoint: apolloDark,
+      springSeatBottom: apolloGold,
+      springSeatTop: apolloGold,
+    };
+    for (const [name, mat] of Object.entries(materials)) {
+      if (part[name]?.isMesh) part[name].material = mat;
+    }
+  }
+  const wheelGroups = new Set(wheels.map(wheel => wheel.group));
+  const suspensionObjects = new Set();
+  for (const part of rover.userData.suspension ?? []) {
+    for (const value of Object.values(part)) {
+      if (value?.isObject3D) suspensionObjects.add(value);
+    }
+  }
+  for (const child of rover.children) {
+    if (wheelGroups.has(child) || suspensionObjects.has(child)) continue;
+    child.traverse(object => {
+      if (object.isMesh) object.material = apolloMetal;
+    });
+  }
+
+  // Wire-mesh wheels: two wire side hoops, radial wire spokes and crossed
+  // tread wires around the outer circumference.
+  const buildMeshWheel = (group) => {
+    for (const child of [...group.children]) group.remove(child);
+    for (const side of [-1, 1]) {
+      const hoop = new THREE.Mesh(
+        new THREE.TorusGeometry(0.425, 0.012, 6, 32), apolloWheelMetal,
+      );
+      hoop.position.z = side * 0.155; group.add(hoop);
+      const midHoop = new THREE.Mesh(
+        new THREE.TorusGeometry(0.27, 0.007, 5, 24), apolloWheelMetal,
+      );
+      midHoop.position.z = side * 0.153; group.add(midHoop);
+      for (let i = 0; i < 16; i++) {
+        const angle = i * Math.PI * 2 / 16;
+        beam(THREE, group,
+          V(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, side * 0.158),
+          V(Math.cos(angle + 0.12) * 0.418, Math.sin(angle + 0.12) * 0.418, side * 0.158),
+          0.0065, apolloWheelMetal);
+      }
+      const hubCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.075, 0.075, 16), apolloDark,
+      );
+      hubCap.rotation.x = Math.PI / 2; hubCap.position.z = side * 0.18;
+      group.add(hubCap);
+    }
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, 0.18, 16), apolloDark,
+    );
+    hub.rotation.x = Math.PI / 2; group.add(hub);
+    for (let i = 0; i < 26; i++) {
+      const angle = i * Math.PI * 2 / 26;
+      const crossed = angle + (i % 2 ? 0.12 : -0.12);
+      beam(THREE, group,
+        V(Math.cos(angle) * 0.431, Math.sin(angle) * 0.431, -0.155),
+        V(Math.cos(crossed) * 0.431, Math.sin(crossed) * 0.431, 0.155),
+        0.006, apolloWheelMetal);
+    }
+  };
+  for (const wheel of wheels) buildMeshWheel(wheel.group);
+
+  // Open tubular chassis with a low equipment deck.
+  for (const side of [-1, 1]) {
+    tube(V(-2.02, 0.03, side * 0.52), V(2.02, 0.03, side * 0.52), 0.047);
+    tube(V(-1.55, 0.11, side * 0.24), V(1.55, 0.11, side * 0.24), 0.032);
+  }
+  for (const x of [-1.82, -0.9, 0, 0.9, 1.82]) {
+    tube(V(x, 0.03, -0.52), V(x, 0.03, 0.52), 0.030);
+  }
+  tube(V(2.02, 0.03, -0.52), V(2.02, 0.03, 0.52), 0.034);
+  tube(V(-2.02, 0.03, -0.52), V(-2.02, 0.03, 0.52), 0.034);
+  const deck = new THREE.Mesh(
+    new THREE.BoxGeometry(2.72, 0.045, 0.98), apolloDark,
+  );
+  deck.position.set(-0.10, 0.065, 0);
+  deck.castShadow = true; deck.receiveShadow = true; rover.add(deck);
+
+  // Two hammock-style seats.
+  for (const z of [-0.33, 0.33]) {
+    const seatBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.52, 0.10, 0.40), apolloSeat,
+    );
+    seatBase.position.set(-0.25, 0.16, z);
+    seatBase.rotation.z = 0.02;
+    seatBase.castShadow = true; seatBase.receiveShadow = true; rover.add(seatBase);
+    const seatBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.44, 0.40), apolloSeat,
+    );
+    seatBack.position.set(-0.52, 0.39, z);
+    seatBack.rotation.z = 0.15;
+    seatBack.castShadow = true; seatBack.receiveShadow = true; rover.add(seatBack);
+    tube(V(-0.56, 0.19, z - 0.21), V(-0.56, 0.61, z - 0.21), 0.012);
+    tube(V(-0.56, 0.19, z + 0.21), V(-0.56, 0.61, z + 0.21), 0.012);
+    tube(V(-0.56, 0.61, z - 0.21), V(-0.56, 0.61, z + 0.21), 0.012);
+  }
+
+  // Centre instrument console and T-handle steering controller.
+  const consoleBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.40, 0.12, 0.30), apolloWhite,
+  );
+  consoleBox.position.set(0.26, 0.145, 0);
+  consoleBox.castShadow = true; consoleBox.receiveShadow = true; rover.add(consoleBox);
+  const steeringWheel = new THREE.Group();
+  steeringWheel.position.set(0.32, 0.22, 0);
+  rover.add(steeringWheel);
+  beam(THREE, steeringWheel, V(0, 0, 0), V(0, 0.16, 0), 0.017, apolloDark);
+  beam(THREE, steeringWheel, V(-0.11, 0.16, 0), V(0.11, 0.16, 0), 0.023, apolloGold);
+  beam(THREE, steeringWheel, V(0, 0.10, -0.055), V(0, 0.10, 0.055), 0.018, apolloGold);
+
+  // Gold-foil equipment boxes behind the seats.
+  for (const z of [-0.38, 0.38]) {
+    const foil = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.22, 0.28), apolloGold,
+    );
+    foil.position.set(-1.05, 0.17, z);
+    foil.castShadow = true; foil.receiveShadow = true; rover.add(foil);
+  }
+
+  // High-gain dish, gold umbrella antenna and a low-gain whip.
+  tube(V(-1.42, 0.03, 0.34), V(-1.42, 0.88, 0.34), 0.018);
+  const dish = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.11, 0.10, 24, 1, true), apolloDish,
+  );
+  dish.position.set(-1.42, 0.95, 0.34);
+  dish.rotation.x = -0.52;
+  dish.castShadow = true; dish.receiveShadow = true; rover.add(dish);
+  tube(V(-1.42, 0.90, 0.34), V(-1.42, 1.03, 0.29), 0.010);
+
+  tube(V(-0.92, 0.06, -0.35), V(-0.92, 1.02, -0.35), 0.016);
+  const umbrella = new THREE.Mesh(
+    new THREE.ConeGeometry(0.35, 0.15, 24, 1, true), apolloGold,
+  );
+  umbrella.position.set(-0.92, 0.99, -0.35);
+  umbrella.castShadow = true; umbrella.receiveShadow = true; rover.add(umbrella);
+
+  tube(V(1.52, 0.06, -0.36), V(1.52, 0.82, -0.36), 0.012);
+  const whipTip = new THREE.Mesh(
+    new THREE.SphereGeometry(0.028, 10, 8), apolloGold,
+  );
+  whipTip.position.set(1.52, 0.84, -0.36); rover.add(whipTip);
+
+  // Small front lamps mounted on the chassis crossbar.
+  for (const z of [-0.34, 0.34]) {
+    const lamp = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.06, 16), apolloWhite,
+    );
+    lamp.rotation.z = Math.PI / 2;
+    lamp.position.set(1.95, 0.12, z);
+    lamp.castShadow = true; rover.add(lamp);
+  }
+
+  model.steeringWheel = steeringWheel;
+  model.variant = 'apollo';
+  rover.traverse(object => {
+    if (object.isMesh) { object.castShadow = true; object.receiveShadow = true; }
+  });
+  return model;
 }
 
 // Tire grip presets. The active mode is read by the tire model every physics

@@ -94,6 +94,10 @@ VISUALS
 - Hood replaced with a smooth crowned shell and blended centre power dome;
   centre louvre vents removed and curved shoulder fairings blend the raised
   fender tops down into the hood.
+- Added a selectable Apollo LRV visual shell (HUD Vehicle button or V): open
+  tubular frame, wire-mesh wheels, two seats, T-handle, gold-foil equipment
+  boxes and dish/umbrella antennas. It uses the identical physical vehicle and
+  hardpoints; no physics values or wheels/suspension geometry were changed.
 - Front belly panel, simple tube lower/upper A-arms, knuckles, hubs, coilovers,
   chassis braces and rear crossmember retained. No tie rods or A-arm plates.
 
