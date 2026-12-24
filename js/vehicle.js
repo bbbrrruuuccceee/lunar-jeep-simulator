@@ -371,16 +371,41 @@ export function createVehicleVisual(THREE, scene) {
   const hood = new THREE.Mesh(hoodGeometry, hoodMaterial);
   hood.castShadow = true; hood.receiveShadow = true; rover.add(hood);
 
-  // Dark vents and latches sit on the new crown at the local surface height.
-  for (const z of [-0.24, 0.24]) {
-    const ventY = hoodHeight(1.55, z) + 0.004;
-    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.018, 0.105), finish.black);
-    vent.position.set(1.55, ventY, z); rover.add(vent);
-    for (let i = 0; i < 3; i++) {
-      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.012, 0.009), finish.trim);
-      slot.position.set(1.55, ventY + 0.012, z + (i - 1) * 0.025); rover.add(slot);
+  // Curved shoulder fairings bridge the raised fender tops down into the hood
+  // instead of leaving a vertical slab edge between the two surfaces.
+  for (const side of [-1, 1]) {
+    const shoulderRows = 8;
+    const shoulderPositions = [], shoulderIndices = [];
+    for (let ix = 0; ix <= hoodColumns; ix++) {
+      const x = 0.44 + (2.13 - 0.44) * ix / hoodColumns;
+      for (let it = 0; it <= shoulderRows; it++) {
+        const t = it / shoulderRows;
+        const blend = smoothstep(0, 1, t);
+        const z = side * (0.855 - 0.13 * blend);
+        const targetY = hoodHeight(x, z) + 0.001;
+        const y = 0.32 - (0.32 - targetY) * blend;
+        shoulderPositions.push(x, y, z);
+      }
     }
+    for (let ix = 0; ix < hoodColumns; ix++) {
+      for (let it = 0; it < shoulderRows; it++) {
+        const a = ix * (shoulderRows + 1) + it;
+        const b = a + 1;
+        const c = a + (shoulderRows + 1);
+        const d = c + 1;
+        shoulderIndices.push(a, b, c, b, d, c);
+      }
+    }
+    const shoulderGeometry = new THREE.BufferGeometry();
+    shoulderGeometry.setAttribute('position', new THREE.Float32BufferAttribute(shoulderPositions, 3));
+    shoulderGeometry.setIndex(shoulderIndices);
+    shoulderGeometry.computeVertexNormals();
+    const shoulder = new THREE.Mesh(shoulderGeometry, hoodMaterial);
+    shoulder.castShadow = true; shoulder.receiveShadow = true; rover.add(shoulder);
   }
+
+  // Small black hood latches sit at the local surface height; the old
+  // rectangular louvre vents were removed.
   for (const side of [-1, 1]) {
     const latchY = hoodHeight(2.00, side * 0.70) + 0.006;
     const latch = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.12), finish.black);
