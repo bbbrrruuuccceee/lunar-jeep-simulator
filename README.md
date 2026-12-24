@@ -2,6 +2,8 @@
 
 **V10.57** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
+**Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
+
 ![Lunar Jeep on the lunar test pad](media/rover-hero.jpg)
 
 ## Run locally
