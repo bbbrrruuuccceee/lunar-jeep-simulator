@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.1';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.2';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -639,11 +639,11 @@ export function createApolloVehicleVisual(THREE, scene) {
   const apolloGold = material(THREE, 0xb48b47, 0.60, 0.42);
   const apolloSeat = material(THREE, 0x202428, 0.95, 0.02);
   const apolloWheelMetal = material(THREE, 0x999da0, 0.54, 0.38);
+  const apolloTread = material(THREE, 0xb09a6a, 0.50, 0.45);
   const apolloSpring = material(THREE, 0xa7aaab, 0.38, 0.50);
-  const apolloDish = material(THREE, 0xd6d2c6, 0.64, 0.22);
-  apolloDish.side = THREE.DoubleSide;
-  apolloDish.flatShading = false;
-  apolloDish.needsUpdate = true;
+  const apolloFender = new THREE.MeshStandardMaterial({
+    color: 0x9b7c55, roughness: 0.86, metalness: 0.06, side: THREE.DoubleSide,
+  });
   const tube = (a, b, radius, mat = apolloMetal) => beam(THREE, rover, a, b, radius, mat);
 
   // Keep the shared, physically driven double-wishbone hardware visible:
@@ -733,6 +733,20 @@ export function createApolloVehicleVisual(THREE, scene) {
       );
       treadHoop.position.z = z; group.add(treadHoop);
     }
+    // Chevron tread strips cover about half the wire-mesh surface, like the
+    // riveted titanium treads on the Apollo LRV wheels.
+    for (let i = 0; i < 20; i++) {
+      const angle = i * Math.PI * 2 / 20;
+      const tip = angle + 0.10;
+      beam(THREE, group,
+        V(Math.cos(angle) * 0.430, Math.sin(angle) * 0.430, -0.145),
+        V(Math.cos(tip) * 0.430, Math.sin(tip) * 0.430, 0),
+        0.0072, apolloTread);
+      beam(THREE, group,
+        V(Math.cos(tip) * 0.430, Math.sin(tip) * 0.430, 0),
+        V(Math.cos(angle) * 0.430, Math.sin(angle) * 0.430, 0.145),
+        0.0072, apolloTread);
+    }
   };
   for (const wheel of wheels) buildMeshWheel(wheel.group);
   const apolloRadiusScale = (APOLLO_LRV_SPECS.wheelDiameterM * 0.5) / 0.44;
@@ -742,6 +756,25 @@ export function createApolloVehicleVisual(THREE, scene) {
       apolloRadiusScale, apolloRadiusScale, apolloWidthScale,
     );
   }
+  // Fiberglass fenders. They follow each wheel's suspension travel without
+  // spinning, so they clear the wire wheel and keep the Apollo silhouette.
+  const fenderGeometry = new THREE.CylinderGeometry(
+    0.49, 0.49, 0.29, 28, 1, true, Math.PI / 2, Math.PI,
+  );
+  const apolloFenders = [];
+  for (const wheel of wheels) {
+    const fender = new THREE.Group();
+    const shell = new THREE.Mesh(fenderGeometry, apolloFender);
+    shell.rotation.x = Math.PI / 2;
+    shell.castShadow = true; shell.receiveShadow = true;
+    fender.add(shell);
+    for (const z of [-0.13, 0.13]) {
+      beam(THREE, fender, V(0, 0.06, z), V(0, 0.45, z), 0.011, apolloDark);
+    }
+    rover.add(fender);
+    apolloFenders.push({ group: fender, wheel: wheel.meta });
+  }
+  model.apolloFenders = apolloFenders;
 
   // Open tubular chassis with a low equipment deck.
   for (const side of [-1, 1]) {
@@ -823,6 +856,11 @@ export function createApolloVehicleVisual(THREE, scene) {
     tube(V(-0.56, 0.19, z - 0.21), V(-0.56, 0.61, z - 0.21), 0.012);
     tube(V(-0.56, 0.19, z + 0.21), V(-0.56, 0.61, z + 0.21), 0.012);
     tube(V(-0.56, 0.61, z - 0.21), V(-0.56, 0.61, z + 0.21), 0.012);
+    const footrest = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.025, 0.30), apolloMetal,
+    );
+    footrest.position.set(0.12, 0.10, z);
+    footrest.castShadow = true; footrest.receiveShadow = true; rover.add(footrest);
   }
 
   // Centre instrument console and T-handle steering controller.
@@ -855,16 +893,7 @@ export function createApolloVehicleVisual(THREE, scene) {
     foil.castShadow = true; foil.receiveShadow = true; rover.add(foil);
   }
 
-  // High-gain dish, gold umbrella antenna and a low-gain whip.
-  tube(V(-1.42, 0.03, 0.34), V(-1.42, 0.88, 0.34), 0.018);
-  const dish = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32, 0.11, 0.10, 24, 1, true), apolloDish,
-  );
-  dish.position.set(-1.42, 0.95, 0.34);
-  dish.rotation.x = -0.52;
-  dish.castShadow = true; dish.receiveShadow = true; rover.add(dish);
-  tube(V(-1.42, 0.90, 0.34), V(-1.42, 1.03, 0.29), 0.010);
-
+  // Gold-mesh high-gain umbrella antenna and a low-gain whip.
   tube(V(-0.92, 0.06, -0.35), V(-0.92, 1.02, -0.35), 0.016);
   const umbrella = new THREE.Mesh(
     new THREE.ConeGeometry(0.35, 0.15, 24, 1, true), apolloGold,
@@ -1865,6 +1894,11 @@ export function refreshVehicle(THREE, model, chassis, vehicle, steerAngle, steer
     const camberRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kin.camber);
     const spinRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -state.rotation);
     wheel.group.quaternion.copy(steeringRotation).multiply(camberRotation).multiply(spinRotation);
+  }
+  for (const fender of model.apolloFenders ?? []) {
+    const state = vehicle.wheels[fender.wheel.index];
+    const kin = suspensionKinematics(fender.wheel, state.suspensionLength);
+    fender.group.position.set(kin.hub.x, kin.hub.y, kin.hub.z);
   }
   if (model.variant === 'apollo') {
     // The Apollo uses a centre T-handle: a limited left/right tilt, not the
