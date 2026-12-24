@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V14.5** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V15.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -33,7 +33,7 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 Use the HUD **Vehicle** button or **V** to switch between two separate physical vehicles:
 
 - **Scrambler SRT** — the original dust-grey pickup body, parked at the origin.
-- **Apollo LRV** — an Apollo-era lunar roving vehicle, parked 6 m behind the Scrambler: 725 kg operational mass, 760 W total drive power, 0.81 m wire-mesh wheels, 15 lbf/in suspension rate, tan fiberglass fenders, chevron treads, open tubular chassis, two seats, a centre T-handle controller that tilts left/right with steering, gold-foil equipment boxes and the gold-mesh high-gain umbrella antenna.
+- **Apollo LRV** — an Apollo-era lunar roving vehicle, parked 6 m behind the Scrambler: 725 kg operational mass, 760 W total drive power, four-wheel steering, low open tubular chassis, 0.81 m wire-mesh wheels with rounded shoulders and an inner bump-stop support hoop, 15 lbf/in suspension rate, tan fiberglass fenders, chevron treads, two seats, a centre T-handle controller that tilts left/right with steering, gold-foil equipment boxes, a front-left high-gain umbrella and a between-seats low-gain whip.
 
 Each rover has its own Rapier chassis, four-wheel suspension state, position, velocity, steering and reset history. Both rovers remain visible in the same world; switching only changes which one you control. The inactive rover stays parked and frozen at its own location; speed, suspension travel and travelled distance are never copied between them.
 
@@ -57,11 +57,13 @@ The Apollo profile uses these published LRV values:
 | Drive | 4 × 190 W = 760 W, one motor per wheel | 760 W, 50/50 front/rear |
 | Wheels | 0.81 m diameter × 0.23 m width | Physics and visible wire wheels |
 | Suspension rate | 15 lbf/in ≈ 2627 N/m, 6 in jounce / 4 in rebound | 2627 N/m spring; shared 0.257 m / 0.075 m travel geometry |
+| Steering | Four-wheel steering, front and rear opposing | Rear wheels steer opposite the front |
+| Ground clearance | 14 in (0.356 m) fully loaded | Visual frame lowered to ≈0.39 m; shared physics hardpoints unchanged |
 | Design top speed | 13 km/h (mission maxima 13–17 km/h) | Motor-speed fade at 13 km/h |
 | Lunar regolith | φ = 35°, c = 1.6 kPa, kφ = 8.2 × 10⁵ N/m³ | Used by the live contact model |
 | Battery / range | 2 × 36 V × 121 A·h = 8.712 kWh, 92 km | Documented; battery state of charge is not simulated |
 
-Not yet matched: four-wheel steering, the LRV's 3.1 m length / 2.3 m wheelbase / 1.83 m width, the double-torsion-bar suspension layout, and the published 6 in / 4 in travel limits.
+Not yet matched: the LRV's 3.1 m length / 2.3 m wheelbase / 1.83 m width, the double-torsion-bar suspension layout, and the published 6 in / 4 in travel limits.
 
 Sources: [NASA LRV mobility data](https://ntrs.nasa.gov/api/citations/20250003470/downloads/Mobility%20Test%20Best%20Practices%20-%20STRIVES%20July2025.pdf?attachment=true), [NASA LRV operations handbook](https://www.nasa.gov/wp-content/uploads/static/history/alsj/LRV_OpsNAS8-25145.pdf), [NASA Apollo 17 mission report](http://www.ibiblio.org/apollo/Documents/1APOLLO17.pdf), [Delco Apollo 17 LRV booklet](https://www.ibiblio.org/apollo/Documents/apollo_17_delco_booklet.pdf), and [NASA Apollo 17 soil mechanics](https://www.nasa.gov/wp-content/uploads/static/history/alsj/WOTM//a17psr_Section8_SoilMechanics.pdf).
 
@@ -189,6 +191,13 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V15.0 Apollo LRV proportions and steering
+
+- Apollo now uses four-wheel steering: the rear wheels steer opposite the front wheels. Scrambler remains front-steer only.
+- Lowered the Apollo body by 0.60 m relative to the Scrambler-derived hardpoints, bringing the frame/seat height close to the real LRV and matching the official 14-inch ground clearance much more closely. Suspension towers and crossmembers were reworked to stay attached to the lowered frame.
+- Moved the high-gain umbrella to the left outboard front frame member and the low-gain whip between the seats, matching the LRV layout.
+- Rebuilt the wire wheels with rounded convex treads, rounded shoulder hoops, denser crossed mesh, a 25.5-inch inner bump-stop ring and vented support spokes.
 
 ### V14.5 dust direction fix
 
@@ -649,7 +658,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V14.5 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V15.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

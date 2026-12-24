@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.5';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=15.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -647,7 +647,15 @@ export function createApolloVehicleVisual(THREE, scene) {
   const apolloFender = new THREE.MeshStandardMaterial({
     color: 0x9b7c55, roughness: 0.86, metalness: 0.06, side: THREE.DoubleSide,
   });
-  const tube = (a, b, radius, mat = apolloMetal) => beam(THREE, rover, a, b, radius, mat);
+  // The LRV body sits much lower than the Scrambler tub. Keep its frame,
+  // deck, seats and equipment in a dropped group while the solver-driven
+  // suspension hardware stays at the true hub positions.
+  const APOLLO_BODY_DROP = 0.60;
+  const apolloBody = new THREE.Group();
+  apolloBody.position.y = -APOLLO_BODY_DROP;
+  rover.add(apolloBody);
+  const tube = (a, b, radius, mat = apolloMetal) => beam(THREE, apolloBody, a, b, radius, mat);
+  const supportTube = (a, b, radius, mat = apolloMetal) => beam(THREE, rover, a, b, radius, mat);
 
   // Keep the shared, physically driven double-wishbone hardware visible:
   // these are the same arm/coilover meshes the suspension solver animates.
@@ -683,7 +691,7 @@ export function createApolloVehicleVisual(THREE, scene) {
     }
   }
   for (const child of [...rover.children]) {
-    if (wheelGroups.has(child) || suspensionObjects.has(child)) continue;
+    if (child === apolloBody || wheelGroups.has(child) || suspensionObjects.has(child)) continue;
     rover.remove(child);
   }
 
@@ -692,22 +700,36 @@ export function createApolloVehicleVisual(THREE, scene) {
   const buildMeshWheel = (group) => {
     for (const child of [...group.children]) group.remove(child);
     for (const side of [-1, 1]) {
-      const bead = new THREE.Mesh(
-        new THREE.TorusGeometry(0.423, 0.017, 7, 40), apolloWheelMetal,
+      // Rounded metal shoulders replace the old sharp cylinder edges.
+      const shoulder = new THREE.Mesh(
+        new THREE.TorusGeometry(0.415, 0.025, 8, 48), apolloWheelMetal,
       );
-      bead.position.z = side * 0.155; group.add(bead);
-      for (const radius of [0.18, 0.31, 0.40]) {
+      shoulder.position.z = side * 0.130; group.add(shoulder);
+      for (const radius of [0.16, 0.23, 0.30, 0.37, 0.41]) {
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(radius, 0.0038, 5, 32), apolloWheelMetal,
+          new THREE.TorusGeometry(radius, 0.0036, 5, 36), apolloWheelMetal,
         );
         ring.position.z = side * 0.153; group.add(ring);
       }
-      for (let i = 0; i < 28; i++) {
-        const angle = i * Math.PI * 2 / 28;
+      for (let i = 0; i < 36; i++) {
+        const angle = i * Math.PI * 2 / 36;
         beam(THREE, group,
           V(Math.cos(angle) * 0.065, Math.sin(angle) * 0.065, side * 0.154),
-          V(Math.cos(angle + 0.045) * 0.417, Math.sin(angle + 0.045) * 0.417, side * 0.154),
-          0.0036, apolloWheelMetal);
+          V(Math.cos(angle + 0.04) * 0.414, Math.sin(angle + 0.04) * 0.414, side * 0.154),
+          0.0034, apolloWheelMetal);
+      }
+      // The inner titanium bump-stop hoop and its vented spokes support the
+      // woven tyre and are visible through the open sidewall mesh.
+      const bumpStop = new THREE.Mesh(
+        new THREE.TorusGeometry(0.352, 0.012, 7, 44), apolloDark,
+      );
+      bumpStop.position.z = side * 0.065; group.add(bumpStop);
+      for (let i = 0; i < 12; i++) {
+        const angle = i * Math.PI * 2 / 12;
+        beam(THREE, group,
+          V(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, side * 0.065),
+          V(Math.cos(angle) * 0.352, Math.sin(angle) * 0.352, side * 0.065),
+          0.0075, apolloWheelMetal);
       }
       const dustCover = new THREE.Mesh(
         new THREE.CylinderGeometry(0.105, 0.105, 0.060, 20), apolloDark,
@@ -724,32 +746,40 @@ export function createApolloVehicleVisual(THREE, scene) {
       new THREE.CylinderGeometry(0.080, 0.080, 0.17, 16), apolloDark,
     );
     hub.rotation.x = Math.PI / 2; group.add(hub);
-    for (let i = 0; i < 42; i++) {
-      const angle = i * Math.PI * 2 / 42;
-      const crossed = angle + (i % 2 ? 0.095 : -0.095);
+    // Crossed tread wires follow a slightly convex barrel instead of a
+    // straight cylinder, so the tyre has rounded shoulders.
+    for (let i = 0; i < 48; i++) {
+      const angle = i * Math.PI * 2 / 48;
+      const crossed = angle + (i % 2 ? 0.17 : -0.17);
+      const mid = (angle + crossed) * 0.5;
       beam(THREE, group,
-        V(Math.cos(angle) * 0.433, Math.sin(angle) * 0.433, -0.154),
-        V(Math.cos(crossed) * 0.433, Math.sin(crossed) * 0.433, 0.154),
-        0.0033, apolloWheelMetal);
+        V(Math.cos(angle) * 0.416, Math.sin(angle) * 0.416, -0.150),
+        V(Math.cos(mid) * 0.437, Math.sin(mid) * 0.437, 0),
+        0.0032, apolloWheelMetal);
+      beam(THREE, group,
+        V(Math.cos(mid) * 0.437, Math.sin(mid) * 0.437, 0),
+        V(Math.cos(crossed) * 0.416, Math.sin(crossed) * 0.416, 0.150),
+        0.0032, apolloWheelMetal);
     }
-    for (const z of [-0.12, -0.04, 0.04, 0.12]) {
+    for (const z of [-0.12, -0.06, 0, 0.06, 0.12]) {
+      const radius = 0.437 - 0.024 * Math.pow(Math.abs(z) / 0.154, 2);
       const treadHoop = new THREE.Mesh(
-        new THREE.TorusGeometry(0.433, 0.0033, 5, 36), apolloWheelMetal,
+        new THREE.TorusGeometry(radius, 0.0033, 5, 40), apolloWheelMetal,
       );
       treadHoop.position.z = z; group.add(treadHoop);
     }
-    // Chevron tread strips cover about half the wire-mesh surface, like the
-    // riveted titanium treads on the Apollo LRV wheels.
+    // Chevron tread strips cover about half of the wire-mesh surface, like
+    // the riveted titanium treads on the Apollo LRV wheels.
     for (let i = 0; i < 20; i++) {
       const angle = i * Math.PI * 2 / 20;
       const tip = angle + 0.10;
       beam(THREE, group,
-        V(Math.cos(angle) * 0.430, Math.sin(angle) * 0.430, -0.145),
-        V(Math.cos(tip) * 0.430, Math.sin(tip) * 0.430, 0),
+        V(Math.cos(angle) * 0.416, Math.sin(angle) * 0.416, -0.145),
+        V(Math.cos(tip) * 0.437, Math.sin(tip) * 0.437, 0),
         0.0072, apolloTread);
       beam(THREE, group,
-        V(Math.cos(tip) * 0.430, Math.sin(tip) * 0.430, 0),
-        V(Math.cos(angle) * 0.430, Math.sin(angle) * 0.430, 0.145),
+        V(Math.cos(tip) * 0.437, Math.sin(tip) * 0.437, 0),
+        V(Math.cos(angle) * 0.416, Math.sin(angle) * 0.416, 0.145),
         0.0072, apolloTread);
     }
   };
@@ -803,22 +833,28 @@ export function createApolloVehicleVisual(THREE, scene) {
   for (const axleX of [1.5, -1.5]) {
     const axleMeta = WHEEL_LAYOUT.find(wheel => wheel.x === axleX && wheel.z > 0);
     const rest = suspensionKinematics(axleMeta, VEHICLE_CONFIG.restLength);
-    tube(V(axleX, rest.upperInnerFront.y, -0.20),
+    supportTube(V(axleX, rest.upperInnerFront.y, -0.20),
       V(axleX, rest.upperInnerFront.y, 0.20), 0.026);
-    tube(V(rest.shockTop.x, rest.shockTop.y, -0.52),
+    supportTube(V(rest.shockTop.x, rest.shockTop.y, -0.52),
       V(rest.shockTop.x, rest.shockTop.y, 0.52), 0.028);
   }
   for (const wheel of WHEEL_LAYOUT) {
     const side = Math.sign(wheel.z);
     const rest = suspensionKinematics(wheel, VEHICLE_CONFIG.restLength);
     const upperY = rest.upperInnerFront.y;
-    tube(V(wheel.x - 0.17, upperY, side * 0.20),
+    supportTube(V(wheel.x - 0.17, upperY, side * 0.20),
       V(wheel.x + 0.17, upperY, side * 0.20), 0.025);
     for (const x of [wheel.x - 0.16, wheel.x + 0.16]) {
-      tube(V(x, 0.11, side * 0.24), V(x, upperY, side * 0.20), 0.022);
+      supportTube(
+        V(x, 0.11 - APOLLO_BODY_DROP, side * 0.24),
+        V(x, upperY, side * 0.20), 0.022,
+      );
     }
     for (const p of [rest.lowerInnerFront, rest.lowerInnerRear]) {
-      tube(V(p.x, p.y, p.z), V(p.x, 0.03, side * 0.52), 0.026, apolloMetal);
+      supportTube(
+        V(p.x, p.y, p.z),
+        V(p.x, 0.03 - APOLLO_BODY_DROP, side * 0.52), 0.026, apolloMetal,
+      );
     }
     for (const p of [
       rest.lowerInnerFront, rest.lowerInnerRear,
@@ -835,14 +871,14 @@ export function createApolloVehicleVisual(THREE, scene) {
     );
     coilMount.position.set(rest.shockTop.x, rest.shockTop.y, rest.shockTop.z);
     coilMount.castShadow = true; rover.add(coilMount);
-    tube(V(rest.shockTop.x, 0.03, side * 0.52),
+    supportTube(V(rest.shockTop.x, 0.03 - APOLLO_BODY_DROP, side * 0.52),
       V(rest.shockTop.x, rest.shockTop.y, side * 0.48), 0.024);
   }
   const deck = new THREE.Mesh(
     new THREE.BoxGeometry(2.72, 0.045, 0.98), apolloDark,
   );
   deck.position.set(-0.10, 0.065, 0);
-  deck.castShadow = true; deck.receiveShadow = true; rover.add(deck);
+  deck.castShadow = true; deck.receiveShadow = true; apolloBody.add(deck);
 
   // Two hammock-style seats.
   for (const z of [-0.33, 0.33]) {
@@ -851,13 +887,13 @@ export function createApolloVehicleVisual(THREE, scene) {
     );
     seatBase.position.set(-0.25, 0.16, z);
     seatBase.rotation.z = 0.02;
-    seatBase.castShadow = true; seatBase.receiveShadow = true; rover.add(seatBase);
+    seatBase.castShadow = true; seatBase.receiveShadow = true; apolloBody.add(seatBase);
     const seatBack = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 0.44, 0.40), apolloSeat,
     );
     seatBack.position.set(-0.52, 0.39, z);
     seatBack.rotation.z = 0.15;
-    seatBack.castShadow = true; seatBack.receiveShadow = true; rover.add(seatBack);
+    seatBack.castShadow = true; seatBack.receiveShadow = true; apolloBody.add(seatBack);
     tube(V(-0.56, 0.19, z - 0.21), V(-0.56, 0.61, z - 0.21), 0.012);
     tube(V(-0.56, 0.19, z + 0.21), V(-0.56, 0.61, z + 0.21), 0.012);
     tube(V(-0.56, 0.61, z - 0.21), V(-0.56, 0.61, z + 0.21), 0.012);
@@ -865,7 +901,7 @@ export function createApolloVehicleVisual(THREE, scene) {
       new THREE.BoxGeometry(0.22, 0.025, 0.30), apolloMetal,
     );
     footrest.position.set(0.12, 0.10, z);
-    footrest.castShadow = true; footrest.receiveShadow = true; rover.add(footrest);
+    footrest.castShadow = true; footrest.receiveShadow = true; apolloBody.add(footrest);
   }
 
   // Centre instrument console and T-handle steering controller.
@@ -873,11 +909,11 @@ export function createApolloVehicleVisual(THREE, scene) {
     new THREE.BoxGeometry(0.40, 0.12, 0.30), apolloWhite,
   );
   consoleBox.position.set(0.26, 0.145, 0);
-  consoleBox.castShadow = true; consoleBox.receiveShadow = true; rover.add(consoleBox);
+  consoleBox.castShadow = true; consoleBox.receiveShadow = true; apolloBody.add(consoleBox);
   tube(V(0.32, 0.205, 0), V(0.32, 0.23, 0), 0.045, apolloDark);
   const steeringWheel = new THREE.Group();
   steeringWheel.position.set(0.32, 0.23, 0);
-  rover.add(steeringWheel);
+  apolloBody.add(steeringWheel);
   const pivot = new THREE.Mesh(
     new THREE.CylinderGeometry(0.055, 0.065, 0.035, 18), apolloDark,
   );
@@ -895,22 +931,30 @@ export function createApolloVehicleVisual(THREE, scene) {
       new THREE.BoxGeometry(0.44, 0.22, 0.28), apolloGold,
     );
     foil.position.set(-1.05, 0.17, z);
-    foil.castShadow = true; foil.receiveShadow = true; rover.add(foil);
+    foil.castShadow = true; foil.receiveShadow = true; apolloBody.add(foil);
   }
 
-  // Gold-mesh high-gain umbrella antenna and a low-gain whip.
-  tube(V(-0.92, 0.06, -0.35), V(-0.92, 1.02, -0.35), 0.016);
+  // High-gain umbrella on the left outboard front frame member and the
+  // low-gain whip between the seats, matching the Apollo LRV layout.
+  const hgaX = 1.70, hgaZ = -0.50;
+  tube(V(hgaX, 0.06, hgaZ), V(hgaX, 1.02, hgaZ), 0.016);
   const umbrella = new THREE.Mesh(
-    new THREE.ConeGeometry(0.35, 0.15, 24, 1, true), apolloGold,
+    new THREE.ConeGeometry(0.38, 0.16, 28, 1, true), apolloGold,
   );
-  umbrella.position.set(-0.92, 0.99, -0.35);
-  umbrella.castShadow = true; umbrella.receiveShadow = true; rover.add(umbrella);
+  umbrella.position.set(hgaX, 0.99, hgaZ);
+  umbrella.castShadow = true; umbrella.receiveShadow = true; apolloBody.add(umbrella);
+  for (let i = 0; i < 12; i++) {
+    const angle = i * Math.PI * 2 / 12;
+    tube(V(hgaX, 1.06, hgaZ),
+      V(hgaX + Math.cos(angle) * 0.375, 0.92, hgaZ + Math.sin(angle) * 0.375),
+      0.0055, apolloGold);
+  }
 
-  tube(V(1.52, 0.06, -0.36), V(1.52, 0.82, -0.36), 0.012);
+  tube(V(-0.10, 0.06, 0.0), V(-0.10, 0.82, 0.0), 0.012);
   const whipTip = new THREE.Mesh(
     new THREE.SphereGeometry(0.028, 10, 8), apolloGold,
   );
-  whipTip.position.set(1.52, 0.84, -0.36); rover.add(whipTip);
+  whipTip.position.set(-0.10, 0.84, 0.0); apolloBody.add(whipTip);
 
   // Small front lamps mounted on the chassis crossbar.
   for (const z of [-0.34, 0.34]) {
@@ -919,7 +963,7 @@ export function createApolloVehicleVisual(THREE, scene) {
     );
     lamp.rotation.z = Math.PI / 2;
     lamp.position.set(1.95, 0.12, z);
-    lamp.castShadow = true; rover.add(lamp);
+    lamp.castShadow = true; apolloBody.add(lamp);
   }
 
   model.steeringWheel = steeringWheel;
@@ -1048,6 +1092,7 @@ export const VEHICLE_PROFILES = Object.freeze({
     mass: APOLLO_LRV_SPECS.operationalMassKg,
     maxDrivePower: APOLLO_LRV_SPECS.totalDrivePowerW,
     frontDriveShare: 0.50,
+    rearSteerRatio: 1,
     wheelRadius: APOLLO_LRV_SPECS.wheelDiameterM * 0.5,
     tireWidth: APOLLO_LRV_SPECS.wheelWidthM,
     maxWheelAngularSpeed: (APOLLO_LRV_SPECS.designTopSpeedKmh / 3.6)
@@ -1089,6 +1134,7 @@ export function applyVehicleProfile(mode) {
     VEHICLE_CONFIG[key] = key === 'emDamper' ? { ...value } : value;
   }
   if (!('maxWheelAngularSpeed' in profile)) delete VEHICLE_CONFIG.maxWheelAngularSpeed;
+  if (!('rearSteerRatio' in profile)) delete VEHICLE_CONFIG.rearSteerRatio;
   setSuspensionMode(activeSuspensionMode);
   return profile;
 }
@@ -1481,11 +1527,12 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
   steering.resistance = Math.abs(satTorque);
   steering.targetAngle = targetSteerAngle;
   const staticWheelLoad = VEHICLE_CONFIG.mass * VEHICLE_CONFIG.gravity / 4;
+  const rearSteerRatio = VEHICLE_CONFIG.rearSteerRatio ?? 0;
   const suspensionStates = [];
   for (const wheel of vehicle.wheels) {
     const { x, z, index } = wheel.meta;
     const front = index === 0 || index === 2;
-    wheel.steerAngle = front ? steering.angle : 0;
+    wheel.steerAngle = front ? steering.angle : -steering.angle * rearSteerRatio;
     const preKinematics = suspensionKinematics(wheel.meta, wheel.suspensionLength);
     const hardpoint = new THREE.Vector3(x, VEHICLE_CONFIG.connectionY, preKinematics.hub.z).applyQuaternion(bodyQ)
       .add(new THREE.Vector3(chassis.translation().x, chassis.translation().y, chassis.translation().z));
