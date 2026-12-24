@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=10.57';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=11.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -687,38 +687,51 @@ export function createApolloVehicleVisual(THREE, scene) {
   const buildMeshWheel = (group) => {
     for (const child of [...group.children]) group.remove(child);
     for (const side of [-1, 1]) {
-      const hoop = new THREE.Mesh(
-        new THREE.TorusGeometry(0.425, 0.012, 6, 32), apolloWheelMetal,
+      const bead = new THREE.Mesh(
+        new THREE.TorusGeometry(0.423, 0.017, 7, 40), apolloWheelMetal,
       );
-      hoop.position.z = side * 0.155; group.add(hoop);
-      const midHoop = new THREE.Mesh(
-        new THREE.TorusGeometry(0.27, 0.007, 5, 24), apolloWheelMetal,
-      );
-      midHoop.position.z = side * 0.153; group.add(midHoop);
-      for (let i = 0; i < 16; i++) {
-        const angle = i * Math.PI * 2 / 16;
-        beam(THREE, group,
-          V(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, side * 0.158),
-          V(Math.cos(angle + 0.12) * 0.418, Math.sin(angle + 0.12) * 0.418, side * 0.158),
-          0.0065, apolloWheelMetal);
+      bead.position.z = side * 0.155; group.add(bead);
+      for (const radius of [0.18, 0.31, 0.40]) {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(radius, 0.0038, 5, 32), apolloWheelMetal,
+        );
+        ring.position.z = side * 0.153; group.add(ring);
       }
-      const hubCap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.075, 0.075, 0.075, 16), apolloDark,
+      for (let i = 0; i < 28; i++) {
+        const angle = i * Math.PI * 2 / 28;
+        beam(THREE, group,
+          V(Math.cos(angle) * 0.065, Math.sin(angle) * 0.065, side * 0.154),
+          V(Math.cos(angle + 0.045) * 0.417, Math.sin(angle + 0.045) * 0.417, side * 0.154),
+          0.0036, apolloWheelMetal);
+      }
+      const dustCover = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.105, 0.105, 0.060, 20), apolloDark,
       );
-      hubCap.rotation.x = Math.PI / 2; hubCap.position.z = side * 0.18;
-      group.add(hubCap);
+      dustCover.rotation.x = Math.PI / 2; dustCover.position.z = side * 0.170;
+      group.add(dustCover);
+      const centerCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.045, 0.066, 16), apolloGold,
+      );
+      centerCap.rotation.x = Math.PI / 2; centerCap.position.z = side * 0.182;
+      group.add(centerCap);
     }
     const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.085, 0.085, 0.18, 16), apolloDark,
+      new THREE.CylinderGeometry(0.080, 0.080, 0.17, 16), apolloDark,
     );
     hub.rotation.x = Math.PI / 2; group.add(hub);
-    for (let i = 0; i < 26; i++) {
-      const angle = i * Math.PI * 2 / 26;
-      const crossed = angle + (i % 2 ? 0.12 : -0.12);
+    for (let i = 0; i < 42; i++) {
+      const angle = i * Math.PI * 2 / 42;
+      const crossed = angle + (i % 2 ? 0.095 : -0.095);
       beam(THREE, group,
-        V(Math.cos(angle) * 0.431, Math.sin(angle) * 0.431, -0.155),
-        V(Math.cos(crossed) * 0.431, Math.sin(crossed) * 0.431, 0.155),
-        0.006, apolloWheelMetal);
+        V(Math.cos(angle) * 0.433, Math.sin(angle) * 0.433, -0.154),
+        V(Math.cos(crossed) * 0.433, Math.sin(crossed) * 0.433, 0.154),
+        0.0033, apolloWheelMetal);
+    }
+    for (const z of [-0.12, -0.04, 0.04, 0.12]) {
+      const treadHoop = new THREE.Mesh(
+        new THREE.TorusGeometry(0.433, 0.0033, 5, 36), apolloWheelMetal,
+      );
+      treadHoop.position.z = z; group.add(treadHoop);
     }
   };
   for (const wheel of wheels) buildMeshWheel(wheel.group);
