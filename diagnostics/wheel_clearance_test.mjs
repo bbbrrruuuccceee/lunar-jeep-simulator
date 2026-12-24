@@ -35,7 +35,7 @@ for (const travel of [-limits.maxCompressionTravel, limits.maxDroopTravel, 0]) {
 }
 
 // Rear wheels do not steer; their inner sidewall must stay outboard of the
-// enclosed bedside wall / wheelhouse tub (outer face z = 0.745).
+// narrowed bedside wall / wheelhouse inner face (outer face z = 0.54).
 const rearMeta = WHEEL_LAYOUT[1];
 for (const travel of [-limits.maxCompressionTravel, limits.maxDroopTravel, 0]) {
   const kin = suspensionKinematics(rearMeta, VEHICLE_CONFIG.restLength - travel);
@@ -48,28 +48,18 @@ for (const travel of [-limits.maxCompressionTravel, limits.maxDroopTravel, 0]) {
   }
 }
 
-const fenderGap = WHEEL_GEOMETRY.fenderInnerRadius - maxRadial;
 const bodyGap = WHEEL_GEOMETRY.bodyArchRadius - maxRadial;
-const tireInnerFaceZ = Math.abs(WHEEL_LAYOUT[0].z) - halfWidth;
-const linerOuterZ = WHEEL_GEOMETRY.linerZ + 0.04;
-const linerGap = tireInnerFaceZ - linerOuterZ;
-const fenderThickness = WHEEL_GEOMETRY.fenderOuterRadius - WHEEL_GEOMETRY.fenderInnerRadius;
+const rearBedInnerZ = 0.54;
 const checks = {
   fullBumpSteerEnvelopeRadius: +maxRadial.toFixed(4),
-  fenderInnerRadius: WHEEL_GEOMETRY.fenderInnerRadius,
-  fenderThickness: +fenderThickness.toFixed(3),
-  fenderRadialGap: +fenderGap.toFixed(4),
+  bodyArchRadius: WHEEL_GEOMETRY.bodyArchRadius,
   bodyArchGap: +bodyGap.toFixed(4),
-  linerToTireAxialGap: +linerGap.toFixed(4),
   fullCompressionTravel: +limits.maxCompressionTravel.toFixed(4),
   fullDroopTravel: +limits.maxDroopTravel.toFixed(4),
   minTireInnerZ: +minTireInnerAbsZ.toFixed(4),
-  rearBedTubOuterZ: 0.615,
-  tireToRearBedTubGap: +(minTireInnerAbsZ - 0.615).toFixed(4),
-  fenderOpenUnderneath: true,
+  rearBedInnerZ,
+  tireToRearBedInnerGap: +(minTireInnerAbsZ - rearBedInnerZ).toFixed(4),
 };
-const pass = fenderGap >= 0.03 && bodyGap >= 0.03 && linerGap >= 0.005
-  && fenderThickness >= 0.02 && fenderThickness <= 0.06
-  && minTireInnerAbsZ > 0.615 + 0.005;
+const pass = bodyGap >= 0.03 && minTireInnerAbsZ > rearBedInnerZ + 0.005;
 console.log(JSON.stringify({ pass, ...checks }));
 process.exit(pass ? 0 : 1);

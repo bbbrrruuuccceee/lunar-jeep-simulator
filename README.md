@@ -1,4 +1,4 @@
-# Lunar Jeep · Blue Scrambler SRT
+# Lunar Jeep · Dust-Grey Scrambler SRT
 
 **V10.56** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, streaming procedural terrain and a five-layer pile of 445 individually simulated stones.
 
@@ -41,6 +41,14 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 ![Suspension working on the independent wave section](media/suspension-travel.jpg)
 
 *The independent wave section loads all four corners differently. The wishbones and coilovers follow each wheel while the wheels keep contact.*
+
+## Body and stance
+
+- Track width is 1.68 m, putting the tire outer faces about 5 cm outside the body side panels (the old 1.88 m track sat about 15 cm out).
+- External flare hoops, the old fender-accent helper geometry and the wheel-well liner arcs are removed. The wheel openings are clean cut-outs in the grey body sides; boxy rear wheelhouse tops close the narrowed bed.
+- The belly/skid plate is 2.20 m long and sits flush with the body sill. The ladder frame, crossmembers and rear crossmember are raised with it; the rear bumper and hitch are tucked up at the tail.
+- The narrower track keeps the original arm lengths and kinematics by moving the inner suspension pivots, tie-rod inner mounts and coilover tops inboard.
+- The page and README descriptions now use the current dust-grey/taupe paint name instead of the historical blue name.
 
 ## The fixed 148 m test track
 
@@ -497,7 +505,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- Track width is 1.88 m (wheels at +/-0.94 m); tire outer faces sit about 0.15 m outside the body side panels. Flares are slim 0.03 m angular shells with a reduced angular cover instead of full bulky hoops.
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V10.56 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

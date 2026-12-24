@@ -93,18 +93,18 @@ export const DOUBLE_WISHBONE_GEOMETRY = Object.freeze({
   // Unequal-length double wishbone: upper arm is ~69% of the lower arm and
   // the upper inner pivot is higher and slightly more inboard. Ball joints
   // carry explicit fore/aft offsets so caster and KPI are real geometry.
-  lowerPivot: { y: 0.12, z: 0.32 },
+  lowerPivot: { y: 0.12, z: 0.22 },
   lowerBall: { y: -0.08, z: 0.25 },
-  upperPivot: { y: 0.455, z: 0.30 },
+  upperPivot: { y: 0.455, z: 0.20 },
   upperBall: { y: 0.315, z: 0.36 },
   lowerPivotSpreadX: 0.16,
   upperPivotSpreadX: 0.13,
   lowerBallX: 0.02,
   upperBallX: -0.05,
-  tieRodInner: { xOffset: -0.16, yOffset: 0.04, z: 0.34 },
+  tieRodInner: { xOffset: -0.16, yOffset: 0.04, z: 0.24 },
   tieRodOuter: { xOffset: -0.10, yOffset: -0.03, zOffset: 0.18 },
   coilArmFraction: 0.72,
-  shockTop: { y: 0.55, z: 0.58 },
+  shockTop: { y: 0.55, z: 0.48 },
   // Midpoint of the front/rear lower-arm legs at coilArmFraction:
   // lowerBallX * coilArmFraction = 0.0144 m, so the shock foot sits on the arm.
   shockXOffset: 0.0144,

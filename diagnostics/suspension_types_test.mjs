@@ -2,7 +2,7 @@ import * as THREE from '../three.module.js';
 import {
   getSuspensionModel, suspensionKinematics, VEHICLE_CONFIG, WHEEL_LAYOUT,
   WHEEL_GEOMETRY, WHEEL_REST_CENTER_Y, createVehicleVisual, suspensionTravelLimits,
-  staticSuspensionSag,
+  staticSuspensionSag, BODY_COLLIDER_LAYOUT,
 } from '../js/vehicle.js';
 
 const rest = VEHICLE_CONFIG.restLength;
@@ -39,15 +39,16 @@ const leafForceCompression = leaf.axleForce(0.12, 0.4, 1 / 240);
 const leafForceRebound = leaf.axleForce(0.12, -0.4, 1 / 240);
 const leafWrap = leaf.axleWrapTorque(200);
 
-// Stance: wider track pushes the tire face past the body side panel.
+// Stance: tire outer face should sit 5-10 cm outside the body side panel.
 const tireOuterFace = Math.abs(WHEEL_LAYOUT[0].z) + WHEEL_GEOMETRY.tireHalfWidth;
 const bodySideOuter = 0.921 + 0.055 / 2;
 const wheelProtrusion = tireOuterFace - bodySideOuter;
 
-// Compact flare: slim radial shell and a limited angular cover.
-const flareThickness = WHEEL_GEOMETRY.fenderOuterRadius - WHEEL_GEOMETRY.fenderInnerRadius;
+// Skid-plate ground clearance uses the current collider envelope.
+const skidFloor = BODY_COLLIDER_LAYOUT.parts.find(part => part.name === 'skidFloor');
+const skidFloorBottom = skidFloor.at[1] - skidFloor.half[1];
 const rideHeight = -(VEHICLE_CONFIG.connectionY - VEHICLE_CONFIG.restLength - VEHICLE_CONFIG.wheelRadius)
-  - 0.5175 - staticSuspensionSag();
+  + skidFloorBottom - staticSuspensionSag();
 
 // Visual suspension parts exist for all four corners.
 const model = createVehicleVisual(THREE, new THREE.Scene());
@@ -69,9 +70,8 @@ const checks = {
   leafSpringIsAxleType: Math.abs(leafBump.camber) < 1e-9 && Math.abs(leafRest.motionRatio - 1) < 1e-9,
   leafSpringHysteresisAndAsymmetry: Math.abs(leafForceCompression - leafForceRebound) > 200,
   leafSpringAxleWrap: Number.isFinite(leafWrap) && Math.abs(leafWrap) > 0,
-  rideHeightTarget: rideHeight >= 0.45 && rideHeight <= 0.60,
-  wideProtrudingStance: wheelProtrusion >= 0.10 && wheelProtrusion <= 0.18,
-  compactFlare: flareThickness <= 0.04,
+  rideHeightTarget: rideHeight >= 0.55 && rideHeight <= 0.65,
+  targetStanceProtrusion: wheelProtrusion >= 0.045 && wheelProtrusion <= 0.10,
   visibleSuspensionOnAllWheels: suspensionParts === 4,
 };
 const pass = Object.values(checks).every(Boolean);
@@ -99,7 +99,6 @@ console.log(JSON.stringify({
     bodySideOuter: +bodySideOuter.toFixed(3),
     wheelProtrusion: +wheelProtrusion.toFixed(3),
     rideHeight: +rideHeight.toFixed(3),
-    flareThickness: +flareThickness.toFixed(3),
     suspensionParts,
   },
 }, null, 2));

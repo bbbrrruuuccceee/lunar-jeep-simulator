@@ -111,8 +111,8 @@ function envelopeCheck() {
   }
   return {
     maxTireRadial: +maxRadial.toFixed(4),
-    fenderInnerRadius: WHEEL_GEOMETRY.fenderInnerRadius,
-    radialGap: +(WHEEL_GEOMETRY.fenderInnerRadius - maxRadial).toFixed(4),
+    bodyArchRadius: WHEEL_GEOMETRY.bodyArchRadius,
+    radialGap: +(WHEEL_GEOMETRY.bodyArchRadius - maxRadial).toFixed(4),
     maxTireZ: +maxTireZ.toFixed(4),
     tireInnerFaceZ: +(Math.abs(WHEEL_LAYOUT[0].z) - WHEEL_GEOMETRY.tireHalfWidth).toFixed(4),
     maxLinkZ: +maxLinkZ.toFixed(4),
@@ -161,7 +161,7 @@ const checks = {
   allowsIndependentArticulation: stoneWith.maxAxleTravelDiff > 0.02,
   rollIsCalculatedNotClamped: cornerWith.peakRollDeg > 0.001 && cornerWith.peakRollDeg < 12,
   noArtificialRollClampOrDamping: !/\brollDamping\b|maxRollAngle/.test(source),
-  tireStaysInsideFender: envelope.radialGap >= 0.02,
+  tireStaysInsideBodyArch: envelope.radialGap >= 0.02,
   steeredTireZIsPhysical: envelope.maxTireZ <= 1.40,
   linksStayInboardOfTire: envelope.maxLinkZ < envelope.tireInnerFaceZ,
   coilStaysInboardOfTire: envelope.maxCoilZ < envelope.tireInnerFaceZ,

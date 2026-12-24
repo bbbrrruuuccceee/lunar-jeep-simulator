@@ -1,10 +1,10 @@
 import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=10.56';
 
 export const WHEEL_LAYOUT = Object.freeze([
-  { x: 1.50, z: 0.94, index: 0 },
-  { x: -1.50, z: 0.94, index: 1 },
-  { x: 1.50, z: -0.94, index: 2 },
-  { x: -1.50, z: -0.94, index: 3 },
+  { x: 1.50, z: 0.84, index: 0 },
+  { x: -1.50, z: 0.84, index: 1 },
+  { x: 1.50, z: -0.84, index: 2 },
+  { x: -1.50, z: -0.84, index: 3 },
 ]);
 
 // Rapier interaction groups: membership is the high 16 bits, filter is the
@@ -25,11 +25,6 @@ export const COLLISION_GROUPS = Object.freeze({
 export const WHEEL_GEOMETRY = Object.freeze({
   tireHalfWidth: 0.16,
   bodyArchRadius: 0.758,
-  fenderInnerRadius: 0.758,
-  fenderOuterRadius: 0.793,
-  linerInnerRadius: 0.733,
-  linerOuterRadius: 0.758,
-  linerZ: 0.52,
 });
 
 // Swing-arm / coilover hardpoints in chassis-local metres. The lower arm
@@ -53,8 +48,8 @@ export const BODY_COLLIDER_LAYOUT = Object.freeze({
     { name: 'doorLeft', half: [0.495, 0.215, 0.03], at: [-0.10, -0.015, 0.921], round: 0.015 },
     { name: 'doorRight', half: [0.495, 0.215, 0.03], at: [-0.10, -0.015, -0.921], round: 0.015 },
     { name: 'frontBumper', half: [0.06, 0.06, 0.95], at: [2.28, -0.13, 0], round: 0.02 },
-    { name: 'rearBumper', half: [0.055, 0.06, 0.94], at: [-2.24, -0.32, 0], round: 0.02 },
-    { name: 'skidFloor', half: [1.70, 0.0275, 0.51], at: [-0.18, -0.49, 0], round: 0.02 },
+    { name: 'rearBumper', half: [0.055, 0.06, 0.94], at: [-2.24, -0.27, 0], round: 0.02 },
+    { name: 'skidFloor', half: [1.10, 0.0275, 0.51], at: [-0.18, -0.435, 0], round: 0.02 },
     { name: 'frontSkid', half: [0.19, 0.0325, 0.61], at: [1.94, -0.245, 0], round: 0.02, rotZ: -0.10 },
     { name: 'winch', half: [0.025, 0.05, 0.10], at: [2.36, -0.105, 0], round: 0.01 },
   ]),
@@ -136,49 +131,6 @@ function makeTire(THREE, beamFn, group, scale, finish) {
   }
 }
 
-function makeWheelWellLiner(THREE, centerX, centerY, side, finish,
-  startAngle = 0, endAngle = Math.PI, depth = 0.04, zInner = WHEEL_GEOMETRY.linerZ) {
-  const shape = new THREE.Shape();
-  const outer = WHEEL_GEOMETRY.linerOuterRadius, inner = WHEEL_GEOMETRY.linerInnerRadius;
-  // Stop the lining above the lower body edge so no arc tail hangs out below
-  // the wheel opening.
-  const bodyBottom = -0.30;
-  if (centerY < bodyBottom && centerY + outer > bodyBottom) {
-    const a = Math.asin(Math.max(-1, Math.min(1, (bodyBottom - centerY) / outer)));
-    startAngle = Math.max(startAngle, a);
-    endAngle = Math.min(endAngle, Math.PI - a);
-  }
-  for (let i = 0; i <= 32; i++) {
-    const angle = startAngle + (endAngle - startAngle) * i / 32;
-    const x = centerX + Math.cos(angle) * outer, y = centerY + Math.sin(angle) * outer;
-    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
-  }
-  for (let i = 32; i >= 0; i--) {
-    const angle = startAngle + (endAngle - startAngle) * i / 32;
-    shape.lineTo(centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner);
-  }
-  shape.closePath();
-  const liner = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 }),
-    finish.archBlack ?? finish.liner);
-  // Keep the dark backing inboard of the tire sidewall so it never overlaps
-  // the spinning/steering tire volume.
-  liner.position.z = side * zInner - (side < 0 ? depth : 0);
-  liner.castShadow = true; liner.receiveShadow = true;
-  return liner;
-}
-
-function makeFenderAccent(THREE, centerX, centerY, side, finish) {
-  const points = [];
-  for (let i = 0; i <= 24; i++) {
-    const angle = Math.PI * i / 24;
-    points.push(new THREE.Vector3(centerX + Math.cos(angle) * 0.805,
-      centerY + Math.sin(angle) * 0.805, side * 1.002));
-  }
-  const curve = new THREE.CatmullRomCurve3(points);
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.014, 6, false), finish.blueEdge);
-  mesh.castShadow = true; return mesh;
-}
-
 function makeArchSidePanel(THREE, centerX, centerY, radius, xStart, xEnd, yBottom, yTop, z, thickness, finish) {
   const dy = yBottom - centerY;
   const dx = Math.sqrt(Math.max(0, radius * radius - dy * dy));
@@ -250,14 +202,12 @@ export function createVehicleVisual(THREE, scene) {
     blueEdge: material(THREE, 0x55534e, 0.88, 0.03),
     rubber: material(THREE, 0x171a1d, 0.98), dark: material(THREE, 0x191b1d, 0.98),
     tread: material(THREE, 0x202428, 0.96), liner: material(THREE, 0x151719, 0.98),
-    archBlack: material(THREE, 0x020202, 1.0, 0.0),
     rim: material(THREE, 0x51483b, 0.48, 0.76), hub: material(THREE, 0x655748, 0.46, 0.72),
     bolt: material(THREE, 0x98836a, 0.42, 0.76), spring: material(THREE, 0x8d9699, 0.50, 0.72),
     damper: material(THREE, 0x343d41, 0.55, 0.68), seat: material(THREE, 0x252a2e, 0.96, 0.01),
     seatTrim: material(THREE, 0x3c4247, 0.94), lamp: material(THREE, 0xe4e1d6, 0.40, 0.10),
     red: material(THREE, 0x7a4a3a, 0.78, 0.02),
   };
-  finish.archBlack.side = THREE.DoubleSide;
   const rover = new THREE.Group(), wheels = [];
   scene.add(rover);
   const addBeam = (parent, from, to, radius, mat) => beam(THREE, parent, from, to, radius, mat);
@@ -274,22 +224,23 @@ export function createVehicleVisual(THREE, scene) {
   ];
   rover.add(makeConnectedTub(THREE, bodyPanels, finish));
 
-  // Tucked matte black ladder chassis and skid floor; nothing hangs below the
-  // wheel centres or protrudes past the body sides.
+  // Tucked matte black ladder chassis and a short skid plate. The plate was
+  // shortened from 3.40 m to 2.20 m and raised to sit flush with the body
+  // sill; the frame rails and crossmembers are raised with it.
   for (const side of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(4.10, 0.12, 0.10), finish.frame);
-    rail.position.set(-0.06, -0.43, side * 0.44); rail.castShadow = true; rover.add(rail);
+    rail.position.set(-0.06, -0.405, side * 0.44); rail.castShadow = true; rover.add(rail);
   }
-  const skidFloor = new THREE.Mesh(new THREE.BoxGeometry(3.40, 0.055, 1.02), finish.frame);
-  skidFloor.position.set(-0.18, -0.49, 0); skidFloor.castShadow = true; rover.add(skidFloor);
+  const skidFloor = new THREE.Mesh(new THREE.BoxGeometry(2.20, 0.055, 1.02), finish.frame);
+  skidFloor.position.set(-0.18, -0.435, 0); skidFloor.castShadow = true; rover.add(skidFloor);
   for (const x of [-1.78, -0.45, 0.88, 1.86]) {
     const cross = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, 1.06), finish.frame);
-    cross.position.set(x, -0.47, 0); rover.add(cross);
+    cross.position.set(x, -0.43, 0); rover.add(cross);
   }
   // Thick rear chassis crossmember tying the two rear frame rails together
   // into a closed rectangle.
   const rearCrossmember = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 1.06), finish.black);
-  rearCrossmember.position.set(-2.02, -0.43, 0);
+  rearCrossmember.position.set(-2.02, -0.39, 0);
   rearCrossmember.castShadow = true; rearCrossmember.receiveShadow = true; rover.add(rearCrossmember);
 
   // Body sides with tight wheel openings that clear the full suspension bump envelope.
@@ -312,8 +263,14 @@ export function createVehicleVisual(THREE, scene) {
     // Enclosed inner bedside wall: the bed is a solid tub, not a see-through
     // cutout when viewed through the rear wheel opening.
     const innerBed = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.49, 0.02), finish.blue);
-    innerBed.position.set(-1.38, 0.085, side * 0.605);
+    innerBed.position.set(-1.38, 0.085, side * 0.53);
     innerBed.castShadow = true; innerBed.receiveShadow = true; rover.add(innerBed);
+    // Boxy rear wheelhouse top that closes the gap between the narrowed bed
+    // and the outer body. It stays above the full-bump tire envelope and
+    // replaces the old black liner arcs.
+    const wheelhouseTop = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.04, 0.38), finish.liner);
+    wheelhouseTop.position.set(-1.42, 0.05, side * 0.72);
+    wheelhouseTop.castShadow = true; wheelhouseTop.receiveShadow = true; rover.add(wheelhouseTop);
     const slider = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.10, 0.10), finish.black);
     slider.position.set(-0.34, -0.34, side * 0.91); slider.castShadow = true; rover.add(slider);
     const sideStep = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.045, 0.16), finish.frame);
@@ -330,15 +287,7 @@ export function createVehicleVisual(THREE, scene) {
   for (const wheel of WHEEL_LAYOUT) {
     const side = Math.sign(wheel.z);
     const front = wheel.x > 0;
-    // Front flares start behind the tire's leading edge so the wheel opening
-    // gives clean approach clearance over crater rims and stones.
-    const flareStart = front ? Math.PI * 0.36 : Math.PI * 0.18;
-    const flareEnd = front ? Math.PI * 0.84 : Math.PI * 0.82;
     if (front) {
-      // Full-depth front wheelhouse tunnel from the inner body side to the
-      // outer arch, sized to clear the full steering sweep.
-      rover.add(makeWheelWellLiner(THREE, wheel.x, wheelCenterY, side, finish,
-        flareStart, Math.PI, 0.46, 0.46));
       // Vertical inner fender post: carries the front bodywork down to the
       // chassis floor at the middle of the wheel opening without blocking
       // the tire or suspension.
@@ -370,14 +319,10 @@ export function createVehicleVisual(THREE, scene) {
         frontBelly.castShadow = true; frontBelly.receiveShadow = true;
         rover.add(frontBelly);
       }
-    } else {
-      // Deep rear wheelhouse tub joins the inner bedside wall to the outer arch.
-      rover.add(makeWheelWellLiner(THREE, wheel.x, wheelCenterY, side, finish,
-        flareStart, Math.PI, 0.305, 0.615));
     }
   }
 
-  // Blue raised hood, center bulge, paired dark vents and black latches.
+  // Body-coloured raised hood, center bulge, paired dark vents and black latches.
   const bulge = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.085, 0.62), finish.blue);
   bulge.position.set(1.32, 0.242, 0); bulge.castShadow = true; rover.add(bulge);
   for (const z of [-0.24, 0.24]) {
@@ -448,20 +393,20 @@ export function createVehicleVisual(THREE, scene) {
   }
 
   // Open bed, dark ribbed liner and clean tailgate; intentionally no spare tire.
-  const liner = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.035, 1.45), finish.trim);
+  const liner = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.035, 1.06), finish.trim);
   liner.position.set(-1.42, -0.152, 0); rover.add(liner);
   for (let i = 0; i < 6; i++) {
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.015, 1.35), finish.black);
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.015, 0.96), finish.black);
     rib.position.set(-2.02 + i * 0.23, -0.128, 0); rover.add(rib);
   }
   const tailTrim = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.18, 1.18), finish.black);
   tailTrim.position.set(-2.247, 0.02, 0); rover.add(tailTrim);
   const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.16, 1.92), finish.black);
-  rearBumper.position.set(-2.24, -0.32, 0); rover.add(rearBumper);
+  rearBumper.position.set(-2.24, -0.27, 0); rover.add(rearBumper);
   const hitch = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, 0.12), finish.frame);
-  hitch.position.set(-2.30, -0.38, 0); rover.add(hitch);
+  hitch.position.set(-2.30, -0.31, 0); rover.add(hitch);
   const hitchBall = new THREE.Mesh(new THREE.SphereGeometry(0.030, 12, 8), finish.rim);
-  hitchBall.position.set(-2.35, -0.38, 0); rover.add(hitchBall);
+  hitchBall.position.set(-2.35, -0.31, 0); rover.add(hitchBall);
 
   // Left-hand-drive cabin: left is negative Z when the vehicle faces +X.
   for (const { z } of [{ role: 'driver', z: -0.34 }, { role: 'passenger', z: 0.34 }]) {
