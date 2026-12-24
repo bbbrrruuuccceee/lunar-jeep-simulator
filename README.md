@@ -223,7 +223,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 - Added finite 8.712 kWh Apollo battery state with discharge, regenerative braking, charge limits and per-wheel electrical/mechanical energy accounting.
 - Calibrated the Bekker pressure–sinkage model with kc, added shear-displacement-derived traction buildup, compaction and LRV-calibrated bulldozing resistances, and removed the old generic rolling-resistance torque so soil resistance is not double counted.
 - Added diagnostics for motor/energy/uphill/braking/4WS independence, soil terramechanics/repeated passes, and timestep convergence.
-- Measured before/after: Scrambler 0–30 km/h 15.83 s → 17.58 s; max wheel power 5110 W → 4508 W; 30% slope 2.70 m/11.2 km/h → 1.95 m/9.6 km/h; average rear slip 0.048 → 0.010. Apollo reaches 11.81 km/h by 8 s and climbs 1.92 m of 30% slope in 8 s. The 120/240/480 Hz Apollo runs reach 6.012 / 6.010 / 6.009 km/h after 3 s.
+- Measured before/after: Scrambler 0–30 km/h 15.83 s → 17.58 s; max wheel power 5110 W → 4508 W; 30% slope 2.70 m/11.2 km/h → 1.95 m/9.6 km/h; average rear slip 0.048 → 0.010. Apollo flat 8 s 12.61 → 11.81 km/h; 30% slope 3.34 m/6.85 km/h → 1.92 m/5.38 km/h. The 120/240/480 Hz Apollo runs reach 6.012 / 6.010 / 6.009 km/h after 3 s.
 - Remaining approximations: unsprung vertical wheel mass, exact Apollo wheelbase/track geometry, physical torsion-bar layout and full wire-mesh contact compliance. Permanent rutting/disturbance is recorded by the V16 regolith visual layer; the vehicle contact patch remains on the analytic terrain.
 
 ### V16.0 physically based lunar regolith
