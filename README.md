@@ -1,6 +1,6 @@
 # Lunar Jeep · Dust-Grey Scrambler SRT
 
-**V10.56** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, streaming procedural terrain and a five-layer pile of 445 individually simulated stones.
+**V10.56** — a browser-based lunar rover physics simulator built with Three.js and Rapier. A 2000 kg rover on the Moon (g = 1.625 m/s²) with a 5 kW power-only drivetrain, a true double-wishbone suspension, live simulation/realistic tire-grip modes, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
 
 ![Lunar Jeep on the lunar test pad](media/rover-hero.jpg)
 
@@ -21,9 +21,25 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 - **Space** — brake
 - **R** — reset the rover upright at the last safe position
 - **C** — switch between Chase and FPV camera
+- **G** — switch tire grip between Simulation and Realistic lunar regolith (the HUD button shows the active mode)
 - **Drag** — orbit the Chase camera; in FPV, drag to look around
 - **Record / Replay** — capture and replay a driving segment; Backspace exits replay
 - Seed buttons — regenerate the infinite terrain; the 148 m test track is identical for every seed
+
+## Tire grip modes
+
+The HUD button and **G** switch the tire friction mode live; no reload or vehicle reset is needed.
+
+| Mode | μ lateral | μ longitudinal |
+| --- | --- | --- |
+| Simulation (default) | 2.20 | 1.40 |
+| Realistic lunar regolith | 0.55 | 0.55 |
+
+Both presets are declared in `GRIP_MODES` in `js/vehicle.js`. `setGripMode` copies the active pair into the live `VEHICLE_CONFIG` friction fields, and every tire-force evaluation reads those fields on the next physics step. The peak-slip shapes scale with the active limits, the combined-slip friction circle clamps the two forces together, and the 40/60 AWD power-limited torque trim plus the ABS-style brake limit are derived from μ_long·N. The steering self-aligning torque follows the resulting lateral force, so it changes with the selected grip mode as well.
+
+The HUD starts in **GRIP: SIMULATION** and switches to **GRIP: REALISTIC** on the first click or press of G. The page remains fully usable in either mode; realistic mode simply slides and understeers much more.
+
+Validation: `node diagnostics/grip_modes_test.mjs` checks the two presets, live switching, lateral-force, self-aligning-torque and slip response, friction-circle clamping and traction-limited slip. The traction, front-grip, steering-FFB and high-speed tests accept `GRIP_MODE=simulation` or `GRIP_MODE=realistic`.
 
 ## Suspension
 
@@ -87,6 +103,17 @@ The test track is part of the terrain height function and the Rapier collision m
 - Instanced rendering follows awake stones only, so the whole pile still batches per streamed chunk.
 - Loose stones use collision membership 0x0008, so the body shell collides with them as well as the wheel rays. Large embedded boulders remain wheel-only so the flat tub underside cannot snag.
 
+### Rock pile culling
+
+The 445 dynamic stones are managed as one distance-culled pile. Every physics step measures the distance from the rover to the pile bounds with hysteresis: deactivate beyond **110 m**, reactivate at **80 m**. The thresholds are adjustable on the terrain world object.
+
+- **Deactivated:** zero linear/angular velocity, clear forces and torques, sleep every stone, disable the bodies, freeze the instanced transforms and skip cavity synchronization.
+- **Active, not yet close:** stones are held as fixed support bodies so the bed cannot collapse. Only stones inside the **8 m** near radius become dynamic and are woken; the rest stay fixed and asleep. This prevents the whole 445-body contact island from waking at once.
+- **Wake-up:** velocities and forces are zeroed, the current rest transforms are preserved, and each near stone is converted and woken at most once per activation cycle.
+- **Leaving again:** the whole pile returns to the disabled state. Stale velocities are cleared before the next approach.
+
+Validation: `node diagnostics/rock_pile_cull_test.mjs` checks the 445 loaded bodies, far culling, hysteresis at 86 m/76 m, near-only wake, zero velocity on freeze, settling without twitch and a lower step time with the pile culled.
+
 ## Drivetrain and acceleration
 
 - The **only drivetrain rating is 5 kW (6.7 hp) of total mechanical power**. The four wheel motors are 1.25 kW each, with the existing 40/60 front/rear split (2 kW front axle, 3 kW rear axle).
@@ -104,15 +131,24 @@ Run any diagnostic from the project root with Node:
 node diagnostics/drivetrain_traction_test.mjs
 node diagnostics/steering_ffb_test.mjs
 node diagnostics/suspension_arb_test.mjs
+node diagnostics/grip_modes_test.mjs
+node diagnostics/rock_pile_cull_test.mjs
 node diagnostics/stone_pile_test.mjs
 node diagnostics/reverse_drive_test.mjs
 ```
 
-The full 16-test set:
+The full 18-test set:
 
-`terrain_audit`, `vehicle_visual_audit`, `suspension_connection_audit`, `wheel_clearance_test`, `small_stone_suspension_test`, `landing_droop_steer_test`, `drivetrain_traction_test`, `front_grip_test`, `high_speed_grip_test`, `steering_ffb_test`, `suspension_arb_test`, `suspension_types_test`, `rock_impact_test`, `stone_pile_test`, `stone_drive_test`, `reverse_drive_test`.
+`terrain_audit`, `vehicle_visual_audit`, `suspension_connection_audit`, `wheel_clearance_test`, `small_stone_suspension_test`, `landing_droop_steer_test`, `drivetrain_traction_test`, `front_grip_test`, `high_speed_grip_test`, `steering_ffb_test`, `suspension_arb_test`, `suspension_types_test`, `rock_impact_test`, `stone_pile_test`, `stone_drive_test`, `reverse_drive_test`, `grip_modes_test`, `rock_pile_cull_test`.
 
 The terrain structural audit is `terrain_audit.mjs`; the suspension connection audit checks that the rendered wishbone, coilover and shock-tower endpoints match the kinematic hardpoints to floating-point tolerance.
+
+The grip-sensitive diagnostics can be run against either mode, for example:
+
+```bash
+GRIP_MODE=realistic node diagnostics/high_speed_grip_test.mjs
+GRIP_MODE=realistic node diagnostics/drivetrain_traction_test.mjs
+```
 
 ## License
 
@@ -129,7 +165,10 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 - Low-speed force is set by tire grip, and above that by the 5 kW power limit. On a flat surface the rover reaches about 59 km/h after 60 s and continues to accelerate.
 - Measured 0–30 km/h is 15.35 s with about 949 N average drive force and about the 5 kW measured wheel power. The 30% slope gains 3.15 m in 5 s at 11.8 km/h exit speed.
 - Steering assist is raised to 4000 N·m/rad to retain full-lock authority with the lower front-axle load transfer. Suspension force/travel guards and brake torque remain as structural/actuator limits.
-- Diagnostics updated: the drivetrain test checks that no torque, speed, traction-control or rock-force cap exists and verifies the power limit; the high-speed test now measures path distance rather than x displacement when a stone impact yaws the rover. All 16 tests pass.
+- Added live **Simulation / Realistic** tire-grip modes (HUD button or G): Simulation keeps μ_lat 2.20 / μ_long 1.40; Realistic uses lunar-regolith μ ≈ 0.55 / 0.55. The 40/60 AWD split, friction-circle clamp, peak-slip curves and self-aligning torque all use the active pair.
+- Added distance-culled rock-pile management: 445 bodies deactivate beyond 110 m and reactivate at 80 m, hold far stones as fixed supports, and convert/wake only stones within 8 m with zero velocities.
+- Stance/body refresh: track 1.68 m with tire outer faces about 5 cm outside the body, a raised/shortened skid plate and tucked rear bumper/hitch, no remaining flare/liner arcs, a narrowed bed with boxy wheelhouse tops, and dust-grey page/README descriptions.
+- Diagnostics updated: the drivetrain test verifies the 5 kW power-only limit, the μ·N-based torque trim and friction circle, and that no fixed torque, wheel-speed or rock-force config cap was reintroduced; the high-speed test measures path distance when a stone impact yaws the rover. Added `grip_modes_test` and `rock_pile_cull_test`; the suite now has 18 tests.
 
 ### V10.55 README image set, newest-first history and photo mode
 

@@ -206,6 +206,16 @@ export class FlatLunarWorld {
     this.rockHullPoints = null;
     this.cavityItems = null;
     this.cavityCacheSeed = null;
+    this.loadedCavityEntries = [];
+    this.rockPileBounds = null;
+    this.rockPileActive = null;
+    this.rockPileDirty = false;
+    this.rockPileNeedsSync = false;
+    this.rockPileWakeTick = 0;
+    this.rockPileDeactivateDistance = 110;
+    this.rockPileActivateDistance = 80;
+    this.rockPileNearRadius = 8;
+    this.rockPileWakeInterval = 8;
     this._rockMatrix = new THREE.Matrix4();
     this._rockPosition = new THREE.Vector3();
     this._rockQuaternion = new THREE.Quaternion();
@@ -294,6 +304,7 @@ export class FlatLunarWorld {
 
   syncLooseRocks() {
     const { THREE } = this;
+    let anyCavityAwake = false;
     for (const chunk of this.chunks.values()) {
       for (const rock of chunk.looseRocks ?? []) {
         const p = rock.body.translation(), q = rock.body.rotation();
@@ -310,14 +321,16 @@ export class FlatLunarWorld {
         rock.mesh.quaternion.copy(rotation);
       }
       const cavity = chunk.cavityRocks;
-      if (!cavity) continue;
+      if (!cavity || this.rockPileActive === false || !this.rockPileNeedsSync) continue;
       let changed = false;
       for (const entry of cavity.entries) {
         const body = entry.body;
+        if (!body.isEnabled() || !body.isDynamic()) continue;
         // Stones that have settled are asleep; their instance transform is
         // still current from the last awake step, so skip the wasm round-trip.
         // Apply one final transform on the step where a body falls asleep.
         const sleeping = body.isSleeping();
+        if (!sleeping) anyCavityAwake = true;
         if (sleeping && !entry.wasAwake) continue;
         const p = body.translation(), q = body.rotation();
         this._rockPosition.set(p.x, p.y, p.z);
@@ -330,6 +343,142 @@ export class FlatLunarWorld {
       }
       if (changed) cavity.mesh.instanceMatrix.needsUpdate = true;
     }
+    if (this.rockPileNeedsSync && this.rockPileActive) {
+      // If every cavity body is asleep, stop doing wasm round-trips until
+      // something wakes again.
+      this.rockPileNeedsSync = anyCavityAwake;
+    }
+  }
+
+  rockPileDistanceTo(x, z) {
+    const bounds = this.rockPileBounds;
+    if (!bounds) return Infinity;
+    const dx = Math.max(bounds.minX - x, 0, x - bounds.maxX);
+    const dz = Math.max(bounds.minZ - z, 0, z - bounds.maxZ);
+    return Math.hypot(dx, dz);
+  }
+
+  disableLoadedRockPile() {
+    for (const entry of this.loadedCavityEntries) {
+      const body = entry.body;
+      body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      body.resetForces(false);
+      body.resetTorques(false);
+      body.sleep();
+      body.setEnabled(false);
+      entry.wasAwake = false;
+      entry.activationArmed = false;
+    }
+    this.rockPileNeedsSync = false;
+  }
+
+  enableLoadedRockPile() {
+    for (const entry of this.loadedCavityEntries) {
+      const body = entry.body;
+      body.setEnabled(true);
+      // Keep the pile structural while far from the rover, but take the
+      // bodies out of the dynamic set. Only stones inside the near radius are
+      // converted back to dynamic and woken.
+      body.setBodyType(this.RAPIER.RigidBodyType.Fixed, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      body.resetForces(false);
+      body.resetTorques(false);
+      body.sleep();
+      entry.wasAwake = false;
+      entry.activationArmed = true;
+    }
+    this.rockPileNeedsSync = false;
+  }
+
+  wakeNearRockPile(x, z) {
+    const nearSq = this.rockPileNearRadius * this.rockPileNearRadius;
+    for (const entry of this.loadedCavityEntries) {
+      if (!entry.activationArmed) continue;
+      const p = entry.body.translation();
+      const dx = p.x - x, dz = p.z - z;
+      if (dx * dx + dz * dz > nearSq) continue;
+      const body = entry.body;
+      if (!body.isEnabled()) body.setEnabled(true);
+      if (!body.isDynamic()) body.setBodyType(this.RAPIER.RigidBodyType.Dynamic, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      body.resetForces(false);
+      body.resetTorques(false);
+      body.wakeUp();
+      entry.wasAwake = true;
+      entry.activationArmed = false;
+      this.rockPileNeedsSync = true;
+    }
+  }
+
+  updateRockPile(x, z) {
+    const entries = this.loadedCavityEntries;
+    if (!entries.length) {
+      this.rockPileActive = null;
+      this.rockPileDirty = false;
+      this.rockPileNeedsSync = false;
+      this.rockPileWakeTick = 0;
+      return;
+    }
+    const distance = this.rockPileDistanceTo(x, z);
+    if (this.rockPileActive === null) {
+      this.rockPileActive = distance <= this.rockPileActivateDistance;
+      if (this.rockPileActive) {
+        this.enableLoadedRockPile();
+        this.rockPileDirty = false;
+        this.wakeNearRockPile(x, z);
+      } else {
+        this.disableLoadedRockPile();
+        this.rockPileDirty = false;
+      }
+      this.rockPileWakeTick = 0;
+      return;
+    }
+    if (this.rockPileDirty) {
+      if (this.rockPileActive) {
+        this.enableLoadedRockPile();
+        this.wakeNearRockPile(x, z);
+      } else {
+        this.disableLoadedRockPile();
+      }
+      this.rockPileDirty = false;
+    }
+    if (this.rockPileActive) {
+      if (distance > this.rockPileDeactivateDistance) {
+        this.disableLoadedRockPile();
+        this.rockPileActive = false;
+        this.rockPileWakeTick = 0;
+        return;
+      }
+      if (distance <= this.rockPileNearRadius) {
+        this.rockPileNeedsSync = true;
+        this.rockPileWakeTick++;
+        if (this.rockPileWakeTick >= this.rockPileWakeInterval) {
+          this.rockPileWakeTick = 0;
+          this.wakeNearRockPile(x, z);
+        }
+      } else {
+        this.rockPileWakeTick = 0;
+      }
+    } else if (distance <= this.rockPileActivateDistance) {
+      this.enableLoadedRockPile();
+      this.rockPileActive = true;
+      this.rockPileWakeTick = 0;
+      this.wakeNearRockPile(x, z);
+    }
+  }
+
+  getRockPileStatus() {
+    const entries = this.loadedCavityEntries;
+    return {
+      loaded: entries.length,
+      active: this.rockPileActive,
+      enabled: entries.filter(entry => entry.body.isEnabled()).length,
+      awake: entries.filter(entry => !entry.body.isSleeping()).length,
+      bounds: this.rockPileBounds ? { ...this.rockPileBounds } : null,
+    };
   }
 
   disposeChunk(chunk, physicsWorld) {
@@ -344,6 +493,9 @@ export class FlatLunarWorld {
     }
     const cavity = chunk.cavityRocks;
     if (cavity) {
+      const removed = new Set(cavity.entries);
+      this.loadedCavityEntries = this.loadedCavityEntries.filter(entry => !removed.has(entry));
+      this.rockPileDirty = true;
       this.scene.remove(cavity.mesh);
       for (const entry of cavity.entries) physicsWorld.removeRigidBody(entry.body);
     }
@@ -575,6 +727,18 @@ export class FlatLunarWorld {
         items.push({ wx, wz, sx, sy, sz, angle, centerY });
       }
     });
+    if (items.length) {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const item of items) {
+        minX = Math.min(minX, item.wx - item.sx);
+        maxX = Math.max(maxX, item.wx + item.sx);
+        minZ = Math.min(minZ, item.wz - item.sz);
+        maxZ = Math.max(maxZ, item.wz + item.sz);
+      }
+      this.rockPileBounds = { minX, maxX, minZ, maxZ };
+    } else {
+      this.rockPileBounds = null;
+    }
     this.cavityItems = items;
     this.cavityCacheSeed = this.seed;
     return items;
@@ -635,10 +799,15 @@ export class FlatLunarWorld {
       // actually touches them; Rapier wakes the contacted stones (and their
       // neighbours through the contact graph) at that point.
       rockBody.sleep();
-      entries.push({ body: rockBody, index, sx, sy, sz, wasAwake: false });
+      entries.push({
+        body: rockBody, index, sx, sy, sz, wasAwake: false,
+        activationArmed: true,
+      });
     });
     instanced.instanceMatrix.needsUpdate = true;
     this.scene.add(instanced);
+    this.loadedCavityEntries.push(...entries);
+    this.rockPileDirty = true;
     return { mesh: instanced, entries };
   }
 
@@ -650,5 +819,11 @@ export class FlatLunarWorld {
     this.chunks.clear();
     this.cavityItems = null;
     this.cavityCacheSeed = null;
+    this.loadedCavityEntries = [];
+    this.rockPileBounds = null;
+    this.rockPileActive = null;
+    this.rockPileDirty = false;
+    this.rockPileNeedsSync = false;
+    this.rockPileWakeTick = 0;
   }
 }

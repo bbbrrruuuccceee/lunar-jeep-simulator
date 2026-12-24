@@ -3,10 +3,12 @@ import RAPIER from '../rapier.mjs';
 import { FlatLunarWorld, hashString } from '../js/world.js';
 import {
   createVehiclePhysics, stepVehiclePhysics, vehicleSpawnHeight, VEHICLE_CONFIG,
+  getGripMode, setGripMode,
 } from '../js/vehicle.js';
 
 const dt = 1 / 240;
 await RAPIER.init();
+setGripMode(process.env.GRIP_MODE || 'simulation');
 
 function makeWorld(heightAt = () => 0, seed = 'drivetrain-test') {
   const world = new RAPIER.World({ x: 0, y: -1.62, z: 0 });
@@ -148,8 +150,10 @@ const cornerResult = {
 const checks = {
   acceleratesTo30Realistically: t30 !== null && t30 > 8 && t30 < 18,
   rearStaysPlantedUnderPower: accelResult.rearNormalLoadN > 1150 && accelResult.rearNormalLoadN > accelResult.frontNormalLoadN,
-  rearSlipNotSaturated: accelResult.averageRearSlipRatio >= 0
-    && accelResult.averageRearSlipRatio < 0.12 && accelResult.maxRearSlipRatio < 0.35,
+  rearSlipRespondsToGripMode: getGripMode() === 'realistic'
+    ? accelResult.maxRearSlipRatio > 0.3
+    : accelResult.averageRearSlipRatio >= 0
+      && accelResult.averageRearSlipRatio < 0.12 && accelResult.maxRearSlipRatio < 0.35,
   powerOnlyDrivetrain: !['maxTotalWheelTorque', 'maxWheelAngularSpeed', 'maxSpeed',
     'tractionControlThreshold'].some(key => key in VEHICLE_CONFIG),
   noRockReactionCap: !('rockReactionCap' in VEHICLE_CONFIG),
@@ -169,6 +173,9 @@ console.log(JSON.stringify({
   slopeClimb30Percent: climbResult,
   corneringUnderPower30Kmh: cornerResult,
   drivetrain: {
+    gripMode: getGripMode(),
+    tireMu: VEHICLE_CONFIG.tireMu,
+    tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
     frontDriveShare: VEHICLE_CONFIG.frontDriveShare,
     rearDriveShare: 1 - VEHICLE_CONFIG.frontDriveShare,
     maxDrivePower: VEHICLE_CONFIG.maxDrivePower,

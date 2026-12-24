@@ -13,17 +13,20 @@ PHYSICS
   with the suspension button; presets switch the existing vehicle without
   regenerating terrain.
 - Tires: Pacejka-style force curves, peak drive slip ratio 0.12, peak slip angle
-  0.10 rad, curve shape 1.5. Independent peak friction values:
-    lateral mu = 2.20, longitudinal mu = 1.40.
-  Combined slip uses a friction ellipse. Lateral relaxation rate = 65 Hz.
+  0.10 rad, curve shape 1.5. Two live grip presets:
+    Simulation: lateral mu = 2.20, longitudinal mu = 1.40 (default).
+    Realistic:  lateral mu = 0.55, longitudinal mu = 0.55.
+  Switch with the HUD button or G. Combined slip uses a friction ellipse.
+  Lateral relaxation rate = 65 Hz.
 - Wheel-speed tire solve scans the full nonlinear slip curve and brackets the
   lowest-|slip| rolling root. This avoids the unstable high-slip branch and
   keeps reverse drive clean (all four wheels spin backward; reverse reaches
   ~4.56 m/s after 5 s) with stable reverse steering.
 - The only drivetrain rating is 5 kW (6.7 hp) total mechanical power, split
   40/60 front/rear (four 1.25 kW wheel motors). Each wheel torque is P / omega.
-  There is no wheel-torque cap, no wheel-speed cap, no torque trim, no traction
-  control, and no synthetic speed taper or grade boost.
+  There is no fixed wheel-torque rating, wheel-speed cap, or synthetic speed
+  taper/grade boost. The tire-based torque trim and ABS-style brake limit use
+  the active mode's longitudinal mu*N.
 - No linear chassis drag is applied (the Moon has no atmosphere). Speed is not
   hard-capped; on a flat surface it reaches ~59 km/h after 60 s and continues
   to accelerate as power permits.
@@ -71,6 +74,11 @@ ROCK CAVITY AT END OF COURSE
   includes that bit. Large embedded boulders remain wheel-only.
 - Rocks are generated deterministically per terrain seed and split correctly
   across four chunk pieces (4/-1, 4/0, 5/-1, 5/0).
+- The 445-stone cavity pile is distance-culled with hysteresis: deactivate
+  beyond 110 m, reactivate at 80 m. Far bodies are disabled and skipped; while
+  active, only stones within 8 m of the rover are converted to dynamic and
+  woken, with zeroed velocities. This prevents the whole contact island from
+  waking at once and keeps step cost down when the rover is away.
 - Physics world uses 8 solver iterations, 2 internal PGS iterations, 4 CCD
   substeps, and normalizedAllowedLinearError 0.002.
 - Surrounding pad and boulder exclusion extend to x=148.
@@ -80,8 +88,9 @@ VISUALS
 - Procedural wheels restored; STL wheel integration removed.
 - Moon terrain textured from baked moon ground texture + normal map, seamless
   mirrored repeat. Optimized moon rock GLB used for boulders.
-- Wheel-arch black trim hoops removed; wheelhouse liner arcs shortened (stop at
-  y=-0.30) to remove protruding arch pieces.
+- Wheel-arch black trim hoops, unused fender-accent geometry and wheelhouse
+  liner arcs removed; the body wheel-arch cutouts remain clean. Boxy rear
+  wheelhouse tops close the narrowed bed.
 - Front belly panel, simple tube lower/upper A-arms, knuckles, hubs, coilovers,
   chassis braces and rear crossmember retained. No tie rods or A-arm plates.
 
@@ -133,7 +142,8 @@ BUILD / UI
   wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
   drivetrain_traction_test, front_grip_test, high_speed_grip_test,
   steering_ffb_test, suspension_arb_test, suspension_types_test,
-  rock_impact_test, stone_pile_test, stone_drive_test, reverse_drive_test.
+  rock_impact_test, stone_pile_test, stone_drive_test, reverse_drive_test,
+  grip_modes_test, rock_pile_cull_test.
 
 BACKUPS
 -------

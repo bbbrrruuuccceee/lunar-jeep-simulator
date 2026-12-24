@@ -3,10 +3,12 @@ import RAPIER from '../rapier.mjs';
 import { FlatLunarWorld, hashString } from '../js/world.js';
 import {
   createVehiclePhysics, stepVehiclePhysics, vehicleSpawnHeight, VEHICLE_CONFIG,
+  getGripMode, setGripMode,
 } from '../js/vehicle.js';
 
 const dt = 1 / 240;
 await RAPIER.init();
+setGripMode(process.env.GRIP_MODE || 'simulation');
 
 function makeWorld(stones) {
   const world = new RAPIER.World({ x: 0, y: -1.62, z: 0 });
@@ -101,7 +103,9 @@ console.log(JSON.stringify({
   checks: { flatFamilyStable: flatPass, stoneFamilyStable: stonePass },
   flatRuns, stoneRuns,
   config: {
+    gripMode: getGripMode(),
     tireMu: VEHICLE_CONFIG.tireMu,
+    tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
     steeringSpeedReference: VEHICLE_CONFIG.steeringSpeedReference,
     lateralRelaxationHz: VEHICLE_CONFIG.lateralRelaxationHz,
     frontDriveShare: VEHICLE_CONFIG.frontDriveShare,

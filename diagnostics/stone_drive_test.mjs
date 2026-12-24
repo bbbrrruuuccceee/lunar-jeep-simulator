@@ -25,6 +25,7 @@ for (let i = 0; i < 240; i++) {
   stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, { throttle: 0, steering: 0, brake: false }, dt, 0);
   world.step();
   terrain.updateAround(chassis.translation().x, chassis.translation().z, world);
+  terrain.updateRockPile(chassis.translation().x, chassis.translation().z);
 }
 const entries = [];
 for (const chunk of terrain.chunks.values()) for (const entry of chunk.cavityRocks?.entries ?? []) entries.push(entry);
@@ -36,6 +37,7 @@ for (let i = 0; i < 900; i++) {
   world.step();
   const p = chassis.translation();
   terrain.updateAround(p.x, p.z, world);
+  terrain.updateRockPile(p.x, p.z);
   const q = chassis.rotation();
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
   maxRoll = Math.max(maxRoll, Math.abs(up.z));

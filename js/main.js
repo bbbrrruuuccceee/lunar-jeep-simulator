@@ -13,12 +13,15 @@ import {
   RolloverRecovery,
   setSuspensionMode,
   refreshSuspensionSetup,
+  getGripMode,
+  setGripMode,
 } from './vehicle.js?v=10.56';
 import { RoverCamera } from './camera.js?v=10.56';
 import { loadMoonRock } from './rockModel.js?v=10.56';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
+let gripMode = getGripMode();
 const viewport = document.querySelector('#viewport');
 const seedInput = document.querySelector('#seed');
 const seedLabel = document.querySelector('#seedLabel');
@@ -29,6 +32,7 @@ const stateReadout = document.querySelector('#state');
 const recoveryIndicator = document.querySelector('#recovery');
 const cameraButton = document.querySelector('#cameraToggle');
 const suspensionButton = document.querySelector('#suspensionToggle');
+const gripButton = document.querySelector('#gripToggle');
 const recordButton = document.querySelector('#recordButton');
 const replayButton = document.querySelector('#replayButton');
 const resetButton = document.querySelector('#resetVehicle');
@@ -213,6 +217,7 @@ function initializePhysics() {
   const startY = vehicleSpawnHeight((x, z) => lunarWorld.heightAt(x, z), 0, 0);
   ({ chassis, vehicle } = createVehiclePhysics({ RAPIER, world: physicsWorld, startY }));
   physicsWorld.step(); // build Rapier broadphase before the first suspension ray sample
+  lunarWorld.updateRockPile(0, 0);
   lastSafe = { x: 0, z: 0 };
   travelledDistance = 0;
   accumulator = 0;
@@ -414,6 +419,8 @@ function stepPhysics(deltaTime) {
       }
     }
     dustSystem?.emit(DT, chassis, vehicle, controls);
+    const preStepPosition = chassis.translation();
+    lunarWorld.updateRockPile(preStepPosition.x, preStepPosition.z);
     physicsWorld.step();
     const nextPosition = chassis.translation();
     lunarWorld.updateAround(nextPosition.x, nextPosition.z, physicsWorld);
@@ -488,6 +495,18 @@ function toggleMode() {
   if (physicsReady) resetVehicleNow();
 }
 
+function applyGripMode(mode) {
+  const preset = setGripMode(mode);
+  gripMode = getGripMode();
+  gripButton.textContent = `GRIP: ${preset.label}`;
+  gripButton.setAttribute('aria-pressed', String(gripMode === 'realistic'));
+}
+
+function toggleGripMode() {
+  if (replay) return;
+  applyGripMode(gripMode === 'realistic' ? 'simulation' : 'realistic');
+}
+
 function resetVehicleNow() {
   if (!physicsReady || !chassis) return;
   const p = chassis.translation();
@@ -547,6 +566,7 @@ function installPhotoMode() {
         vehicleSpawnHeight((px, pz) => lunarWorld.heightAt(px, pz), x, z));
       resetWheelStates(vehicle);
       lunarWorld.updateAround(x, z, physicsWorld);
+      lunarWorld.updateRockPile(x, z);
       lunarWorld.syncLooseRocks();
       lastSafe = { x, z };
       rollover.reset();
@@ -568,6 +588,7 @@ function installPhotoMode() {
       lunarWorld.center = null;
       const p = chassis.translation();
       lunarWorld.updateAround(p.x, p.z, physicsWorld);
+      lunarWorld.updateRockPile(p.x, p.z);
     },
     setShadowExtent(extent) {
       const size = Math.max(8, extent);
@@ -576,6 +597,7 @@ function installPhotoMode() {
       sun.shadow.camera.updateProjectionMatrix();
     },
     setSuspensionMode(mode) { applyMode(mode); refreshSuspensionSetup(vehicle); },
+    setGripMode(mode) { applyGripMode(mode); },
     state() {
       const p = chassis.translation();
       const v = chassis.linvel();
@@ -588,6 +610,10 @@ function installPhotoMode() {
           normalLoad: wheel.normalLoad,
           steerAngle: wheel.steerAngle,
         })),
+        gripMode,
+        tireMu: VEHICLE_CONFIG.tireMu,
+        tireLongitudinalMu: VEHICLE_CONFIG.tireLongitudinalMu,
+        rockPile: lunarWorld.getRockPileStatus(),
       };
     },
     wait(milliseconds) { return new Promise(resolve => setTimeout(resolve, milliseconds)); },
@@ -596,6 +622,7 @@ function installPhotoMode() {
 
 function connectControls() {
   replayButton.disabled = true;
+  applyGripMode(gripMode);
   document.querySelector('#generate').addEventListener('click', () => {
     if (!replay) resetWorld();
   });
@@ -607,6 +634,7 @@ function connectControls() {
   });
   cameraButton.addEventListener('click', toggleCamera);
   suspensionButton.addEventListener('click', toggleMode);
+  gripButton.addEventListener('click', toggleGripMode);
   recordButton.addEventListener('click', toggleRecording);
   replayButton.addEventListener('click', startReplay);
   resetButton.addEventListener('click', () => { if (!replay) resetVehicleNow(); });
@@ -636,6 +664,10 @@ function connectControls() {
     }
     if (event.key.toLowerCase() === 'c' && document.activeElement !== seedInput) {
       toggleCamera();
+      return;
+    }
+    if (event.key.toLowerCase() === 'g' && document.activeElement !== seedInput) {
+      if (!event.repeat) toggleGripMode();
       return;
     }
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault();

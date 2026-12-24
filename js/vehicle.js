@@ -543,6 +543,17 @@ export function createVehicleVisual(THREE, scene) {
   return { rover, wheels, steeringWheel };
 }
 
+// Tire grip presets. The active mode is read by the tire model every physics
+// step, so the HUD/key toggle applies immediately without reloading. Only the
+// two friction coefficients change between modes; peak-slip geometry, the
+// friction-circle shape, drive split and suspension behavior stay as-is.
+export const GRIP_MODES = Object.freeze({
+  simulation: Object.freeze({ label: 'SIMULATION', muLat: 2.20, muLong: 1.40 }),
+  realistic: Object.freeze({ label: 'REALISTIC', muLat: 0.55, muLong: 0.55 }),
+});
+export const DEFAULT_GRIP_MODE = 'simulation';
+let activeGripMode = DEFAULT_GRIP_MODE;
+
 export const VEHICLE_CONFIG = {
   mass: 2000, gravity: 1.625, wheelRadius: 0.44, wheelInertia: 1.65,
   maxCompressionRate: 12.0, suspensionFilterHz: 120, normalFilterHz: 10,
@@ -564,12 +575,11 @@ export const VEHICLE_CONFIG = {
   antiRollFront: 6000, antiRollRear: 16000,
   antiRollDampingFront: 800, antiRollDampingRear: 1400,
   angularDamping: 0.35,
-  // Peak lateral friction 2.20 (deep-tread off-road tire on compacted lunar
-  // regolith: tan(35 deg) base ~0.70 + aggressive tread interlock ~1.50);
-  // longitudinal friction remains 1.40 for the drive/brake force envelope.
-  // Peak grip occurs at 12% drive slip and 5.7 deg slip angle; Pacejka shape
-  // factor 1.5.
-  tireMu: 2.20, tireLongitudinalMu: 1.40,
+  // Current effective friction values, seeded from the default mode. The HUD
+  // toggle updates these from GRIP_MODES; all tire-force equations read them
+  // on every step.
+  tireMu: GRIP_MODES[DEFAULT_GRIP_MODE].muLat,
+  tireLongitudinalMu: GRIP_MODES[DEFAULT_GRIP_MODE].muLong,
   longitudinalStiffness: 14000, lateralStiffness: 16000,
   tirePeakSlipRatio: 0.12, tirePeakSlipAngle: 0.10, tireCurveShape: 1.5,
   lateralRelaxationHz: 65, minSteerFraction: 0.01,
@@ -611,6 +621,22 @@ export const SUSPENSION_MODES = {
     },
   },
 };
+
+export function getGripMode() {
+  return activeGripMode;
+}
+
+export function getGripConfig() {
+  return GRIP_MODES[activeGripMode];
+}
+
+export function setGripMode(mode) {
+  activeGripMode = mode in GRIP_MODES ? mode : DEFAULT_GRIP_MODE;
+  const preset = GRIP_MODES[activeGripMode];
+  VEHICLE_CONFIG.tireMu = preset.muLat;
+  VEHICLE_CONFIG.tireLongitudinalMu = preset.muLong;
+  return preset;
+}
 
 export function setSuspensionMode(mode) {
   const preset = SUSPENSION_MODES[mode] ?? SUSPENSION_MODES.moon;
