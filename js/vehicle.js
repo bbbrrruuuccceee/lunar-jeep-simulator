@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=14.1';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -574,7 +574,7 @@ export function createVehicleVisual(THREE, scene) {
     const lowerMounts = [restKin.lowerInnerFront, restKin.lowerInnerRear];
     const upperMounts = [restKin.upperInnerFront, restKin.upperInnerRear];
     for (const p of lowerMounts) {
-      addBeam(rover, new THREE.Vector3(p.x, -0.50, side * 0.42),
+      addBeam(rover, new THREE.Vector3(p.x, -0.405, side * 0.44),
         new THREE.Vector3(p.x, p.y, p.z), 0.038, finish.damper);
     }
     for (const p of upperMounts) {
@@ -778,6 +778,9 @@ export function createApolloVehicleVisual(THREE, scene) {
       V(wheel.x + 0.17, upperY, side * 0.20), 0.025);
     for (const x of [wheel.x - 0.16, wheel.x + 0.16]) {
       tube(V(x, 0.11, side * 0.24), V(x, upperY, side * 0.20), 0.022);
+    }
+    for (const p of [rest.lowerInnerFront, rest.lowerInnerRear]) {
+      tube(V(p.x, p.y, p.z), V(p.x, 0.03, side * 0.52), 0.026, apolloMetal);
     }
     for (const p of [
       rest.lowerInnerFront, rest.lowerInnerRear,

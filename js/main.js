@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=14.0';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=14.1';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,9 +15,9 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=14.0';
-import { RoverCamera } from './camera.js?v=14.0';
-import { loadMoonRock } from './rockModel.js?v=14.0';
+} from './vehicle.js?v=14.1';
+import { RoverCamera } from './camera.js?v=14.1';
+import { loadMoonRock } from './rockModel.js?v=14.1';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -78,6 +78,18 @@ function loadActiveRuntime() {
   steeringWheelAngle = runtime.steeringWheelAngle;
   travelledDistance = runtime.travelledDistance;
   lastSafe = { ...runtime.lastSafe };
+}
+
+function refreshAllVehicleVisuals() {
+  if (!vehicleRigs || !vehicleModels) return;
+  for (const [mode, rig] of Object.entries(vehicleRigs)) {
+    const model = vehicleModels[mode];
+    if (!model) continue;
+    applyVehicleProfile(mode);
+    refreshVehicle(THREE, model, rig.chassis, rig.vehicle,
+      rig.runtime.steeringInput * 0.58, rig.runtime.steeringWheelAngle);
+  }
+  applyVehicleProfile(vehicleMode);
 }
 
 function addStars() {
@@ -214,7 +226,6 @@ function setupGraphics() {
     scrambler: createVehicleVisual(THREE, scene),
     apollo: createApolloVehicleVisual(THREE, scene),
   };
-  vehicleModels.apollo.rover.visible = false;
   roverModel = vehicleModels.scrambler;
   cameraRig = new RoverCamera(THREE, camera);
   dustSystem = createDustSystem(THREE, scene);
@@ -270,6 +281,7 @@ function initializePhysics() {
   accumulator = 0;
   rollover.reset();
   physicsReady = true;
+  refreshAllVehicleVisuals();
   stateReadout.textContent = `STREAMED · ${terrainInfo.chunks} CHUNKS · READY`;
 }
 
@@ -574,9 +586,7 @@ function applyVehicleMode(mode) {
     accumulator = 0;
     rollover.reset();
   }
-  for (const [key, model] of Object.entries(vehicleModels)) {
-    model.rover.visible = key === mode;
-  }
+  for (const model of Object.values(vehicleModels)) model.rover.visible = true;
   roverModel = vehicleModels[mode];
   vehicleMode = mode;
   if (switching && vehicleRigs && physicsReady) loadActiveRuntime();
