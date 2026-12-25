@@ -23,13 +23,18 @@ export function randAt(seed, a, b = 0) {
 }
 
 export const HUGE_ROCK_CHANCE = 1 / 1000;
+// All scattered rock radii are scaled together; the huge-rock chance and the
+// relative size ratio stay unchanged. Normal boulders are now 0.17-0.44 m
+// base radius, rare giants 1.3-2.3 m.
+const ROCK_SIZE_SCALE = 0.60;
 export function isHugeRock(seed, cx, cz, i) {
   return randAt(seed, cx * 131 + i, cz * 137 + 9) < HUGE_ROCK_CHANCE;
 }
 function rockBaseRadius(seed, cx, cz, i, huge) {
-  return huge
+  const base = huge
     ? 2.2 + randAt(seed, cx * 59 + i, cz * 97 + 3) * 1.6
     : 0.28 + randAt(seed, cx * 59 + i, cz * 97 + 3) * 0.46;
+  return base * ROCK_SIZE_SCALE;
 }
 
 function smooth(t) { return t * t * (3 - 2 * t); }
@@ -826,7 +831,7 @@ export class FlatLunarWorld {
         supportY = Math.max(supportY, this.heightAt(wx + vx, wz + vz) - vy);
         minY = Math.min(minY, vy); maxY = Math.max(maxY, vy);
       }
-      const large = radius >= 0.56;
+      const large = radius >= 0.56 * ROCK_SIZE_SCALE;
       if (useModel) g.dispose();
       if (large) {
         // Fixed large boulders are embedded with their convex hull on the

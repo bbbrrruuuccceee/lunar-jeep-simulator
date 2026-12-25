@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V28.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural domain-warped dune terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
+**V29.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural domain-warped dune terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -93,6 +93,7 @@ Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip 
 - **Dune ridges:** five closely packed, higher-amplitude scales with independently seeded orientations use ridged noise `1 - |noise|` with a phase shift along each ridge. The asymmetric exponent makes one face steep and the other gentler, giving sharp crests, slip faces and intersecting bifurcations. No thresholded contour bands or fixed-axis wave trains are used.
 - **Craters:** a power-law radius distribution (`r_min = 0.18 m`, `r_max = 11 m`, density exponent 1.28), one jittered crater per 18 m cell; many small, few large. Each crater has a flat floor, steep inner wall, a raised rim extending 0.2 R outward and a thin radial ejecta blanket. Overlapping craters sum and naturally superimpose on the dunes; deep overlaps are compressed to avoid isolated random pits.
 - **Rare huge craters:** a second sparse crater layer places at most one 30–85 m radius crater in each 288 m cell, with a 30% per-cell chance. These are intentionally very infrequent, use the same flat-floor/steep-wall/0.2 R rim/ejecta profile, and superimpose directly over the dunes and small craters without the small-crater pit compression.
+- **Boulders:** five seeded candidates per 24 m chunk, with a 1/1000 chance of a rare giant. All radii are scaled to 60% of the previous values: ordinary boulders are 0.17–0.44 m base radius and giants 1.3–2.3 m. Fixed-large versus dynamic-loose classification scales with them, so the collision and seam logic is unchanged.
 - **Micro-roughness:** five fractal octaves from metres down to centimetres (`~6.4 m → 9.4 cm` wavelengths).
 - **Seams:** all functions use world coordinates and deterministic integer hashes, so adjacent 24 m chunks evaluate identical shared-edge heights.
 - **Runtime world:** the app uses this height function directly. The fixed 148 m course remains an opt-in property of `FlatLunarWorld` for diagnostics; it is static terrain, not a runtime deformation layer.
@@ -235,6 +236,12 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V29.0 smaller scattered boulders
+
+- Scaled all scattered boulder radii to 60%: normal boulders are now 0.17–0.44 m base radius (previous 0.28–0.74 m); rare giants are now 1.3–2.3 m (previous 2.2–3.8 m).
+- The 1/1000 giant chance, 24 m chunk placement, seam checks, fixed/loose classification and collision membership are unchanged.
+- Visual checks confirm the background rocks are noticeably smaller; all 21 diagnostics pass.
 
 ### V28.0 body force path, rear box and wheel-load realism
 
@@ -801,7 +808,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V28.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V29.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 
