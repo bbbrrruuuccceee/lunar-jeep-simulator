@@ -118,16 +118,10 @@ export class LunarRegolithSystem {
     this.cursor = 0;
 
     // Vehicle interaction state. Only the active visual model contributes
-    // raycast targets; fender/chassis materials carry the dirt uniform state.
+    // raycast targets; materials marked `userData.dustCollider` block puffs.
     this.visualVehicle = null;
     /** @type {any[]} */
     this.dustColliders = [];
-    /** @type {any[]} */
-    this.dirtMaterials = [];
-    /** @type {Set<any>} */
-    this.dirtMaterialSet = new Set();
-    /** @type {any[]} */
-    this.fenderMaterials = [];
     this.raycaster = new THREE.Raycaster();
     this.rayDirection = new THREE.Vector3();
     this.rayOrigin = new THREE.Vector3();
@@ -136,7 +130,6 @@ export class LunarRegolithSystem {
     this.raycastsRemaining = 0;
     this.raycastMaxAge = 2.2;
     this.vehicleCollisionRadius = 5.5;
-    this.dirtSmoothing = 1.6;
 
     // Five fixed offsets in puff-radius units turn one cloud into one volume
     // without introducing particle behaviour.
@@ -195,7 +188,6 @@ export class LunarRegolithSystem {
   setVehicleModel(model) {
     this.visualVehicle = model ?? null;
     this.dustColliders = [];
-    this.fenderMaterials = [];
     if (!model?.rover) return;
     const colliders = [];
     model.rover.traverse((object) => {
@@ -203,22 +195,7 @@ export class LunarRegolithSystem {
       const materials = Array.isArray(object.material)
         ? object.material
         : [object.material];
-      let blocksDust = false;
-      for (const material of materials) {
-        const dirt = material?.userData?.dirt;
-        if (dirt) {
-          blocksDust = true;
-          if (!this.dirtMaterialSet.has(material)) {
-            this.dirtMaterialSet.add(material);
-            this.dirtMaterials.push(material);
-          }
-          if (dirt.kind === 'fender'
-            && !this.fenderMaterials.includes(material)) {
-            this.fenderMaterials.push(material);
-          }
-        }
-        if (material?.userData?.dustCollider) blocksDust = true;
-      }
+      const blocksDust = materials.some((material) => material?.userData?.dustCollider);
       if (blocksDust) colliders.push(object);
     });
     this.dustColliders = colliders;
@@ -230,31 +207,7 @@ export class LunarRegolithSystem {
     this.cursor = 0;
     this.emissionAccumulators.fill(0);
     this.wheelSamples.length = 0;
-    // The uniform eases back to zero; the next render frames visibly clean it.
-    for (const material of this.dirtMaterials) {
-      const dirt = material.userData?.dirt;
-      if (dirt) dirt.target = 0;
-    }
     this._uploadSprites();
-  }
-
-  /** Smoothly clean one vehicle's fenders and lower chassis. */
-  resetVehicleDirt(model) {
-    if (!model?.rover) return;
-    for (const puff of this.puffs) puff.active = false;
-    this.cursor = 0;
-    this.emissionAccumulators.fill(0);
-    this._uploadSprites();
-    model.rover.traverse((object) => {
-      if (!object.isMesh) return;
-      const materials = Array.isArray(object.material)
-        ? object.material
-        : [object.material];
-      for (const material of materials) {
-        const dirt = material?.userData?.dirt;
-        if (dirt) dirt.target = 0;
-      }
-    });
   }
 
   /**
@@ -316,7 +269,6 @@ export class LunarRegolithSystem {
     this.raycastsRemaining = this.raycastBudget;
     this._emit(dt);
     this._integrate(dt);
-    this._updateDirt(dt);
     this._uploadSprites();
   }
 
@@ -562,9 +514,8 @@ export class LunarRegolithSystem {
   /**
    * Swept centre-ray against the active vehicle's fenders/lower chassis.
    * A hit removes the inward normal component, damps the remaining velocity,
-   * sticks the cloud to the surface and raises the affected material's dirt
-   * target. Raycasts are capped per frame and only run for young puffs near
-   * the vehicle.
+   * sticks the cloud to the surface. Raycasts are capped per frame and only
+   * run for young puffs near the vehicle.
    * @param {Puff} puff
    * @param {number} dt
    */
@@ -602,7 +553,7 @@ export class LunarRegolithSystem {
     );
     // 2) A puff beside or under the body can be moving outward/downward while
     // its expanding volume still overlaps the fender. Probe straight out the
-    // nearest side so the fender side panels receive dirt as well.
+    // nearest side so the fender side panels still block it.
     const side = Math.sign(puff.center.z - this.vehicleCenter.z)
       || Math.sign(puff.velocity.z) || 1;
     cast(0, 0, side, puff.radius * 2.4 + 0.15, puff.radius * 0.55);
@@ -633,37 +584,7 @@ export class LunarRegolithSystem {
     if (puff.velocity.y > 0) puff.velocity.y *= 0.35;
     puff.stuck = true;
     puff.center.copy(hit.point).addScaledVector(normal, 0.015);
-    const material = Array.isArray(hit.object.material)
-      ? hit.object.material[hit.face?.materialIndex ?? 0]
-      : hit.object.material;
-    const dirt = material?.userData?.dirt;
-    if (dirt) {
-      const amount = 0.008 + 0.012 * puff.opacity;
-      dirt.target = Math.min(1, dirt.target + amount);
-      // A cloud that coats the lower chassis also splashes the fender lips.
-      // This keeps the dedicated fender paint dirty even when the ray hits the
-      // frame first inside the open wheel arch.
-      if (dirt.kind !== 'fender') {
-        for (const fenderMaterial of this.fenderMaterials) {
-          const fenderDirt = fenderMaterial.userData?.dirt;
-          if (fenderDirt) {
-            fenderDirt.target = Math.min(1, fenderDirt.target + amount * 0.35);
-          }
-        }
-      }
-    }
     return true;
-  }
-
-  /** @param {number} dt */
-  _updateDirt(dt) {
-    const blend = 1 - Math.exp(-dt * this.dirtSmoothing);
-    for (const material of this.dirtMaterials) {
-      const dirt = material.userData?.dirt;
-      if (!dirt) continue;
-      dirt.level += (dirt.target - dirt.level) * blend;
-      dirt.uniform.value = dirt.level;
-    }
   }
 
   _uploadSprites() {

@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=23.0';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=24.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,10 +15,10 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=23.0';
-import { RoverCamera } from './camera.js?v=23.0';
-import { loadMoonRock } from './rockModel.js?v=23.0';
-import { LunarRegolithSystem } from './regolith.js?v=23.0';
+} from './vehicle.js?v=24.0';
+import { RoverCamera } from './camera.js?v=24.0';
+import { loadMoonRock } from './rockModel.js?v=24.0';
+import { LunarRegolithSystem } from './regolith.js?v=24.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -449,7 +449,6 @@ function stepPhysics(deltaTime) {
     if (nextPosition.y < ground - 8) {
       resetVehicleOnPlane(THREE, chassis, lastSafe.x, lastSafe.z, vehicleSpawnHeight((x, z) => lunarWorld.heightAt(x, z), lastSafe.x, lastSafe.z));
       resetWheelStates(vehicle);
-      regolithSystem?.resetVehicleDirt(roverModel);
     }
     const postVelocity = chassis.linvel();
     travelledDistance += Math.hypot(postVelocity.x, postVelocity.y, postVelocity.z) * DT;
@@ -570,7 +569,6 @@ function resetVehicleNow() {
   steeringWheelAngle = 0;
   handlePitch = 0;
   resetWheelStates(vehicle);
-  regolithSystem?.resetVehicleDirt(roverModel);
   rollover.reset();
 }
 
