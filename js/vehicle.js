@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=27.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=28.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -840,6 +840,13 @@ export function createApolloVehicleVisual(THREE, scene) {
     tab.position.set(wheel.x, -0.575, side * 0.22);
     tab.castShadow = true; tab.receiveShadow = true; rover.add(tab);
   }
+  // Rear box-section crossmember tying both rear lower-arm mounts and the
+  // deck into a closed section, so torsional loads have a direct load path.
+  const rearBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.14, 0.44), apolloMetal,
+  );
+  rearBox.position.set(-1.50, -0.57, 0);
+  rearBox.castShadow = true; rearBox.receiveShadow = true; rover.add(rearBox);
   // Body-specific tubular towers and crossmembers for the shared double
   // wishbone. The arms/coilovers themselves are the actual solver-driven
   // meshes; these tubes only attach their inner pivots to the Apollo frame.
@@ -944,6 +951,9 @@ export function createApolloVehicleVisual(THREE, scene) {
   // High-gain umbrella on the left outboard front frame member and the
   // low-gain whip between the seats, matching the Apollo LRV layout.
   const hgaX = 1.70, hgaZ = -0.50;
+  // The high-gain umbrella stays at the LRV's outboard front-left position;
+  // a short chassis bracket now carries its base from the central deck.
+  tube(V(1.28, 0.06, -0.36), V(hgaX, 0.06, hgaZ), 0.014, apolloMetal);
   tube(V(hgaX, 0.06, hgaZ), V(hgaX, 1.02, hgaZ), 0.016);
   const umbrella = new THREE.Mesh(
     new THREE.ConeGeometry(0.38, 0.16, 28, 1, true), apolloGold,
@@ -963,15 +973,6 @@ export function createApolloVehicleVisual(THREE, scene) {
   );
   whipTip.position.set(-0.10, 0.84, 0.0); apolloBody.add(whipTip);
 
-  // Small front lamps mounted on the chassis crossbar.
-  for (const z of [-0.34, 0.34]) {
-    const lamp = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.055, 0.06, 16), apolloWhite,
-    );
-    lamp.rotation.z = Math.PI / 2;
-    lamp.position.set(1.95, 0.12, z);
-    lamp.castShadow = true; apolloBody.add(lamp);
-  }
 
   model.steeringWheel = steeringWheel;
   model.variant = 'apollo';
@@ -1013,7 +1014,7 @@ export const VEHICLE_CONFIG = {
   maxCompressionRate: 12.0, suspensionFilterHz: 120, normalFilterHz: 10,
   bumpStopTravelFraction: 0.75, bumpRate: 10000, bumpDamping: 80000,
   bumpDampingHighSpeedStart: 3.0, bumpDampingHighSpeedEnd: 3.8,
-  maxWheelLoadFactor: 150.0,
+  maxWheelLoadFactor: 25.0, // wheel/strut structural ceiling (static-load multiples)
   connectionY: -0.06, restLength: 0.65,
   springRate: 5800, springPreload: 400,
   emDamper: {
@@ -1097,17 +1098,29 @@ export const SUSPENSION_MODES = {
 
 const APOLLO_SPRING_SCALE = SUSPENSION_MODES.earth.springRate
   / SUSPENSION_MODES.moon.springRate;
+// The 725 kg Apollo cannot use the Scrambler's bump-stop and anti-roll rates
+// unchanged: 10 kN/m bump stops gave ~42x static wheel load on a landing.
+// Scale force rates by mass and damping by the modal damping scale
+// sqrt(mass ratio * spring-rate ratio). The electromagnetic damper stays as
+// calibrated because it controls rebound without changing that landing peak.
+const APOLLO_MASS_SCALE = APOLLO_LRV_SPECS.operationalMassKg / 2000;
+const APOLLO_DAMPING_SCALE = Math.sqrt(
+  APOLLO_MASS_SCALE * (APOLLO_LRV_SPECS.springRateNm / SUSPENSION_MODES.moon.springRate),
+);
+const apolloPreset = (base, springRate) => Object.freeze({
+  ...base,
+  springRate,
+  springPreload: 0,
+  bumpRate: base.bumpRate * APOLLO_MASS_SCALE,
+  bumpDamping: base.bumpDamping * APOLLO_DAMPING_SCALE,
+  antiRollFront: base.antiRollFront * APOLLO_MASS_SCALE,
+  antiRollRear: base.antiRollRear * APOLLO_MASS_SCALE,
+  antiRollDampingFront: base.antiRollDampingFront * APOLLO_DAMPING_SCALE,
+  antiRollDampingRear: base.antiRollDampingRear * APOLLO_DAMPING_SCALE,
+});
 const APOLLO_SUSPENSION_MODES = Object.freeze({
-  moon: Object.freeze({
-    ...SUSPENSION_MODES.moon,
-    springRate: APOLLO_LRV_SPECS.springRateNm,
-    springPreload: 0,
-  }),
-  earth: Object.freeze({
-    ...SUSPENSION_MODES.earth,
-    springRate: APOLLO_LRV_SPECS.springRateNm * APOLLO_SPRING_SCALE,
-    springPreload: 0,
-  }),
+  moon: apolloPreset(SUSPENSION_MODES.moon, APOLLO_LRV_SPECS.springRateNm),
+  earth: apolloPreset(SUSPENSION_MODES.earth, APOLLO_LRV_SPECS.springRateNm * APOLLO_SPRING_SCALE),
 });
 
 export const VEHICLE_PROFILES = Object.freeze({
@@ -1766,10 +1779,14 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     const coilCompression = wheel.coil.freeLength - kinematics.coilLength;
     const coilForce = wheel.coil.rate * coilCompression;
     const coilVertical = coilForce * kinematics.coilAxis.y;
-    const forcePoint = new THREE.Vector3(x, VEHICLE_CONFIG.connectionY, kinematics.hub.z)
-      .applyQuaternion(bodyQ).add(new THREE.Vector3(
-        chassis.translation().x, chassis.translation().y, chassis.translation().z,
-      ));
+    // The suspension reacts on the sprung body at its real chassis-side
+    // connections, not as a point force at the wheel centre. Apply the
+    // coilover/damper reaction at the shock tower, along the actual coil axis.
+    const forcePoint = new THREE.Vector3(
+      kinematics.shockTop.x, kinematics.shockTop.y, kinematics.shockTop.z,
+    ).applyQuaternion(bodyQ).add(new THREE.Vector3(
+      chassis.translation().x, chassis.translation().y, chassis.translation().z,
+    ));
     const previousNormal = new THREE.Vector3(wheel.filteredNormal.x, wheel.filteredNormal.y, wheel.filteredNormal.z);
     previousNormal.lerp(rawNormal, 1 - Math.exp(-dt * VEHICLE_CONFIG.normalFilterHz));
     if (previousNormal.lengthSq() < 1e-6) previousNormal.copy(rawNormal); else previousNormal.normalize();
@@ -1833,10 +1850,28 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     wheel.suspensionLength = length; wheel.normalLoad = normalForce;
     wheel.contactPoint = v3(point); wheel.contactNormal = v3(normal);
     wheel.contactForward = forward.clone(); wheel.contactSide = side.clone(); wheel.initializedContact = true;
-    suspensionStates[index] = { compression, compressionVelocity, hardpoint: forcePoint, contact: normalForce > 0 };
-    // The spring/damper can push only along chassis up. Never project it onto terrain normals.
-    if (Math.abs(signedSuspensionForce) > 1e-6) {
-      chassis.addForceAtPoint(v3(up.clone().multiplyScalar(signedSuspensionForce)), v3(forcePoint), true);
+    // Anti-roll bars load the lower wishbones at their inner pivots, not the
+    // shock tower. Keep that separate body-load point for the ARB reactions.
+    const antiRollPoint = new THREE.Vector3(
+      kinematics.lowerPivot.x, kinematics.lowerPivot.y, kinematics.lowerPivot.z,
+    ).applyQuaternion(bodyQ).add(new THREE.Vector3(
+      chassis.translation().x, chassis.translation().y, chassis.translation().z,
+    ));
+    suspensionStates[index] = { compression, compressionVelocity, hardpoint: forcePoint,
+      antiRollPoint, contact: normalForce > 0 };
+    // Apply the spring/damper reaction on the body at the shock tower along
+    // the real coil axis. Its vertical component is the same signed vertical
+    // wheel support force used for the contact patch; the small horizontal
+    // component is carried by the wishbones rather than by an assumed vertical
+    // force at the wheel centre.
+    const coilAxisWorld = new THREE.Vector3(
+      kinematics.coilAxis.x, kinematics.coilAxis.y, kinematics.coilAxis.z,
+    ).applyQuaternion(bodyQ).normalize();
+    const suspensionForceVector = Math.abs(coilAxisWorld.y) > 0.2
+      ? coilAxisWorld.multiplyScalar(signedSuspensionForce / coilAxisWorld.y)
+      : new THREE.Vector3(0, signedSuspensionForce, 0);
+    if (suspensionForceVector.lengthSq() > 1e-12) {
+      chassis.addForceAtPoint(v3(suspensionForceVector), v3(forcePoint), true);
     }
 
     const velocity = new THREE.Vector3(pointVelocity.x, pointVelocity.y, pointVelocity.z);
@@ -2059,7 +2094,7 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
       contactPoint: v3(point), forceApplicationPoint: v3(forcePoint),
       compression, compressionVelocity, coilCompression, coilLength: kinematics.coilLength,
       motionRatio: kinematics.motionRatio, springForce, damperForce, normalForce, suspensionAxis: v3(up),
-      suspensionForce: v3(up.clone().multiplyScalar(normalForce)),
+      suspensionForce: v3(suspensionForceVector),
       tireForce: wheel._tireForce, tireApplicationPoint: v3(point),
       longitudinalForce: fx, grossLongitudinalForce: solvedTire.grossLongitudinalForce,
       compactionResistance: solvedTire.compactionResistance,
@@ -2089,8 +2124,8 @@ export function stepVehiclePhysics(THREE, RAPIER, world, chassis, vehicle, contr
     if (Math.abs(antiRollForce) < 1e-3) continue;
     // More-compressed side: push the chassis up there and down on the opposite
     // hardpoint. Equal and opposite, so the bar adds no net vertical force.
-    chassis.addForceAtPoint(v3(up.clone().multiplyScalar(antiRollForce)), v3(a.hardpoint), true);
-    chassis.addForceAtPoint(v3(up.clone().multiplyScalar(-antiRollForce)), v3(b.hardpoint), true);
+    chassis.addForceAtPoint(v3(up.clone().multiplyScalar(antiRollForce)), v3(a.antiRollPoint ?? a.hardpoint), true);
+    chassis.addForceAtPoint(v3(up.clone().multiplyScalar(-antiRollForce)), v3(b.antiRollPoint ?? b.hardpoint), true);
   }
   vehicle.lastAntiRoll = antiRollLog;
   // Static brake hold: once the vehicle has effectively stopped, lock it
