@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V19.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural mare terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
+**V20.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural domain-warped dune terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -88,9 +88,10 @@ Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip 
 
 `FlatLunarWorld` in `js/world.js` now owns the deterministic world-space height/albedo logic internally. It is strictly static: no runtime system writes vertices, normals, textures or colliders. The V16 track/deposit shader deformation was removed with the old grain system.
 
-- **Base:** an infinite flat mare plane at datum zero; no rolling hills or highland provinces.
-- **Wrinkle ridges:** two long, low, sinuous ridge systems built from anisotropic value noise stretched along a seeded random axis, thresholded for crests, with different inner/outer width for asymmetry.
-- **Craters:** a power-law radius distribution (`r_min = 0.16 m`, `r_max = 7.5 m`, density exponent 1.45), many small and few large. Each crater has a flat floor, steep inner wall, a raised rim extending 0.2 R outward and a thin radial ejecta blanket. Overlapping craters sum, so later rims and floors superimpose naturally.
+- **Base:** an infinite flat plane at datum zero; no rolling highlands or pre-baked bands.
+- **Domain warping:** two independent low-frequency warp fields (`warpX`, `warpZ`) plus a finer second warp distort the dune coordinates before every dune sample. The warp is world-space and intentionally non-periodic; it is the primary defense against straight ridges, grid folds and horizontal bands.
+- **Dune ridges:** five different scales and independently seeded orientations use ridged noise `1 - |noise|` with a phase shift along each ridge. The asymmetric exponent makes one face steep and the other gentler, giving sharp crests, slip faces and intersecting bifurcations. No thresholded contour bands or fixed-axis wave trains are used.
+- **Craters:** a power-law radius distribution (`r_min = 0.18 m`, `r_max = 10 m`, density exponent 1.30), one jittered crater per 18 m cell; many small, few large. Each crater has a flat floor, steep inner wall, a raised rim extending 0.2 R outward and a thin radial ejecta blanket. Overlapping craters sum and naturally superimpose on the dunes; deep overlaps are compressed to avoid isolated random pits.
 - **Micro-roughness:** five fractal octaves from metres down to centimetres (`~6.4 m → 9.4 cm` wavelengths).
 - **Seams:** all functions use world coordinates and deterministic integer hashes, so adjacent 24 m chunks evaluate identical shared-edge heights.
 - **Runtime world:** the app uses this height function directly. The fixed 148 m course remains an opt-in property of `FlatLunarWorld` for diagnostics; it is static terrain, not a runtime deformation layer.
@@ -227,6 +228,14 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V20.0 domain-warped ridged dune terrain
+
+- Rebuilt the height field as a flat datum plus domain-warped ridged dunes: two independent low-frequency warp fields, a finer second warp, five randomly seeded dune scales, ridged `1 - |noise|` crests with asymmetric slip-face exponents and a phase shift that splits and merges ridges.
+- Removed the old thresholded wrinkle-ridge contour bands, which produced straight lines and horizontal bands. The new ridges use continuous ridged noise with world-space domain warping, so there is no fixed grid, wave train or preferred horizontal orientation.
+- Reworked the crater field: one jittered power-law crater per 18 m cell, many small and few large, with flat floors, steep walls, 0.2 R raised rims and ejecta. Overlaps superimpose over the dunes, with only extreme deep pits compressed.
+- The terrain remains strictly static, world-space and seam-continuous; five-octave cm-to-metre micro-roughness remains in the height function.
+- All 21 diagnostics pass, including `terrain_audit.mjs`.
 
 ### V19.0 integrated dust and terrain
 
@@ -730,7 +739,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V19.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V20.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

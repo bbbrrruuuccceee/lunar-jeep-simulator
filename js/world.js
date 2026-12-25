@@ -89,21 +89,25 @@ function trackReliefAt(x, z) {
 
 
 // ---------------------------------------------------------------------------
-// Static lunar mare terrain
+// Static lunar terrain: domain-warped ridged dunes + power-law craters
 //
-// The previous highland/mare rolling-hill height function is replaced by a
-// flat mare datum plus world-space features. All functions below are pure:
-// they only read a deterministic seed and never write a mesh, collider or
-// heightmap. The public FlatLunarWorld methods remain unchanged; only their
-// internal height/colour source is replaced.
+// The height field is a pure world-space function. It is generated once per
+// chunk and never modified at runtime. Two independent low-frequency warp
+// fields distort the input to the dune noise; the dune noise itself is a
+// ridged field with an asymmetric profile. The asymmetry produces a sharp
+// crest with one steep slip face and one gentler face. Three differently
+// rotated scales create rough, wind-swept intersecting ridges rather than
+// parallel bands. A power-law crater field is then stamped over the dunes.
 // ---------------------------------------------------------------------------
 
-const TERRAIN_CELL_SIZE = 12;
-const TERRAIN_CRATER_R_MIN = 0.16;
-const TERRAIN_CRATER_R_MAX = 7.5;
-const TERRAIN_CRATER_ALPHA = 1.45;
-const TERRAIN_CRATERS_PER_CELL = 2;
+const TERRAIN_CELL_SIZE = 18;
+const TERRAIN_CRATER_R_MIN = 0.18;
+const TERRAIN_CRATER_R_MAX = 10;
+const TERRAIN_CRATER_ALPHA = 1.30;
+const TERRAIN_CRATERS_PER_CELL = 1;
 const TERRAIN_MAX_CRATER_CACHE = 4096;
+const TERRAIN_WARP_STRENGTH = 44;
+const TERRAIN_WARP_STRENGTH_FINE = 16;
 
 function terrainClamp(value, low, high) {
   return Math.max(low, Math.min(high, value));
@@ -139,45 +143,87 @@ function terrainValueNoise(seed, x, z, salt) {
 }
 
 function createTerrainState(seed) {
-  const ridgeSystems = [];
-  for (let i = 0; i < 2; i++) {
-    const angle = terrainRandAt(seed, i, 101, 17) * Math.PI;
-    const longScale = 230 + terrainRandAt(seed, i, 102, 19) * 180;
-    const shortScale = 34 + terrainRandAt(seed, i, 103, 23) * 29;
-    const amplitude = 0.42 + terrainRandAt(seed, i, 104, 29) * 0.38;
-    ridgeSystems.push({
+  const duneSystems = [];
+  const scaleSets = [
+    { long: [120, 180], short: [38, 56], amp: [1.80, 2.50], steep: [2.60, 3.60], gentle: [0.85, 1.15] },
+    { long: [65, 95], short: [22, 34], amp: [0.85, 1.25], steep: [2.40, 3.30], gentle: [0.90, 1.20] },
+    { long: [28, 46], short: [10, 18], amp: [0.40, 0.65], steep: [2.20, 3.00], gentle: [0.90, 1.20] },
+    { long: [11, 19], short: [5, 9], amp: [0.20, 0.34], steep: [2.00, 2.80], gentle: [1.00, 1.30] },
+    { long: [7, 13], short: [3, 6], amp: [0.10, 0.20], steep: [2.40, 3.20], gentle: [0.90, 1.20] },
+  ];
+  for (let i = 0; i < scaleSets.length; i++) {
+    const spec = scaleSets[i];
+    const angle = terrainRandAt(seed, i, 130, 17) * Math.PI;
+    duneSystems.push({
       cx: Math.cos(angle),
       cz: Math.sin(angle),
-      longScale,
-      shortScale,
-      warpScale: longScale * (0.45 + terrainRandAt(seed, i, 105, 31) * 0.30),
-      warpAmplitude: shortScale * (0.35 + terrainRandAt(seed, i, 106, 37) * 0.25),
-      threshold: 0.055 + terrainRandAt(seed, i, 107, 41) * 0.075,
-      highWidth: 0.075 + terrainRandAt(seed, i, 108, 43) * 0.035,
-      lowWidth: 0.030 + terrainRandAt(seed, i, 109, 47) * 0.018,
-      amplitude,
-      salt: 300 + i * 67,
+      longScale: spec.long[0] + terrainRandAt(seed, i, 131, 19) * (spec.long[1] - spec.long[0]),
+      shortScale: spec.short[0] + terrainRandAt(seed, i, 132, 23) * (spec.short[1] - spec.short[0]),
+      amplitude: spec.amp[0] + terrainRandAt(seed, i, 133, 29) * (spec.amp[1] - spec.amp[0]),
+      steepExponent: spec.steep[0] + terrainRandAt(seed, i, 134, 31) * (spec.steep[1] - spec.steep[0]),
+      gentleExponent: spec.gentle[0] + terrainRandAt(seed, i, 135, 37) * (spec.gentle[1] - spec.gentle[0]),
+      phaseScale: 0.55 + terrainRandAt(seed, i, 136, 41) * 0.45,
+      phaseAmplitude: 0.55 + terrainRandAt(seed, i, 137, 43) * 0.35,
+      salt: 500 + i * 71,
     });
   }
-  return { seed, ridgeSystems, craterCache: new Map() };
+  return { seed, duneSystems, craterCache: new Map() };
 }
 
-function terrainRidgeSample(state, system, x, z) {
-  const u = x * system.cx + z * system.cz;
-  const v = -x * system.cz + z * system.cx;
-  const warp = system.warpAmplitude * terrainValueNoise(
-    state.seed, u / system.warpScale, 0, system.salt + 3,
-  );
-  const n = terrainValueNoise(
-    state.seed,
-    u / system.longScale,
-    (v + warp) / system.shortScale,
-    system.salt,
-  );
-  const d = n - system.threshold;
-  const width = d >= 0 ? system.highWidth : system.lowWidth;
-  const crest = Math.exp(-Math.abs(d) / Math.max(1e-5, width));
-  return { height: system.amplitude * crest, crest };
+function terrainDomainWarp(state, x, z) {
+  const seed = state.seed;
+  // Two independent warp textures. Each is a low-frequency value-noise field;
+  // the fine second warp keeps the large bends from looking like blown-up
+  // single-frequency contours.
+  const warpX = terrainValueNoise(seed, x / 175, z / 175, 4101) * 0.68
+    + terrainValueNoise(seed, x / 67, z / 67, 4103) * 0.32;
+  const warpZ = terrainValueNoise(seed, x / 175, z / 175, 4105) * 0.68
+    + terrainValueNoise(seed, x / 67, z / 67, 4107) * 0.32;
+  const coarseX = x + warpX * TERRAIN_WARP_STRENGTH;
+  const coarseZ = z + warpZ * TERRAIN_WARP_STRENGTH;
+  const fineX = terrainValueNoise(seed, coarseX / 62, coarseZ / 62, 4111) * 0.62
+    + terrainValueNoise(seed, coarseX / 24, coarseZ / 24, 4113) * 0.38;
+  const fineZ = terrainValueNoise(seed, coarseX / 62, coarseZ / 62, 4117) * 0.62
+    + terrainValueNoise(seed, coarseX / 24, coarseZ / 24, 4119) * 0.38;
+  return {
+    x: coarseX + fineX * TERRAIN_WARP_STRENGTH_FINE,
+    z: coarseZ + fineZ * TERRAIN_WARP_STRENGTH_FINE,
+  };
+}
+
+function terrainAsymmetricRidge(noise, steepExponent, gentleExponent) {
+  const ridge = Math.max(0, 1 - Math.abs(noise));
+  return noise >= 0
+    ? Math.pow(ridge, steepExponent)
+    : Math.pow(ridge, gentleExponent);
+}
+
+function terrainDuneSample(state, x, z) {
+  const warped = terrainDomainWarp(state, x, z);
+  let height = 0;
+  let crest = 0;
+  for (const system of state.duneSystems) {
+    const u = warped.x * system.cx + warped.z * system.cz;
+    const v = -warped.x * system.cz + warped.z * system.cx;
+    // A phase shift along the ridge direction changes where individual crests
+    // merge and split, producing natural bifurcations rather than continuous
+    // parallel bands.
+    const phase = terrainValueNoise(
+      state.seed, u / (system.longScale * system.phaseScale), 0, system.salt + 3,
+    ) * system.phaseAmplitude;
+    const noise = terrainValueNoise(
+      state.seed,
+      u / system.longScale,
+      v / system.shortScale + phase,
+      system.salt,
+    );
+    const ridge = terrainAsymmetricRidge(
+      noise, system.steepExponent, system.gentleExponent,
+    );
+    height += system.amplitude * ridge;
+    crest = Math.max(crest, ridge);
+  }
+  return { height, crest };
 }
 
 function terrainMicroHeight(state, x, z) {
@@ -206,17 +252,17 @@ function terrainCraterCell(state, ix, iz) {
     const radius = TERRAIN_CRATER_R_MIN * Math.pow(
       1 - u * (1 - base), -1 / TERRAIN_CRATER_ALPHA,
     );
-    const centerX = (ix + 0.10 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 13, 223) * 0.80) * TERRAIN_CELL_SIZE;
-    const centerZ = (iz + 0.10 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 17, 227) * 0.80) * TERRAIN_CELL_SIZE;
-    const depth = radius * (0.22 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 19, 229) * 0.14);
+    const centerX = (ix + 0.08 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 13, 223) * 0.84) * TERRAIN_CELL_SIZE;
+    const centerZ = (iz + 0.08 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 17, 227) * 0.84) * TERRAIN_CELL_SIZE;
+    const depth = radius * (0.21 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 19, 229) * 0.10);
     craters.push({
       x: centerX,
       z: centerZ,
       radius,
       depth,
-      floorRatio: 0.58 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 23, 233) * 0.10,
-      rimHeight: depth * (0.14 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 29, 239) * 0.08),
-      ejectaHeight: depth * (0.025 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 31, 241) * 0.020),
+      floorRatio: 0.56 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 23, 233) * 0.12,
+      rimHeight: depth * (0.15 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 29, 239) * 0.08),
+      ejectaHeight: depth * (0.022 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 31, 241) * 0.018),
     });
   }
   state.craterCache.set(key, craters);
@@ -264,23 +310,20 @@ function terrainCraterField(state, x, z) {
       }
     }
   }
+  // Compress the deepest crater overlap only, preventing isolated random pits
+  // while preserving the normal flat-floor profile of each individual crater.
+  if (height < -2.8) height = -2.8 + (height + 2.8) * 0.18;
   return { height, rim, floor, ejecta };
 }
 
 function terrainSample(state, x, z) {
   const micro = terrainMicroHeight(state, x, z);
-  let ridgeHeight = 0;
-  let ridgeCrest = 0;
-  for (const system of state.ridgeSystems) {
-    const ridge = terrainRidgeSample(state, system, x, z);
-    ridgeHeight += ridge.height;
-    ridgeCrest = Math.max(ridgeCrest, ridge.crest);
-  }
+  const dune = terrainDuneSample(state, x, z);
   const crater = terrainCraterField(state, x, z);
   return {
-    height: micro + ridgeHeight + crater.height,
+    height: dune.height + crater.height + micro,
     micro,
-    ridge: ridgeCrest,
+    ridge: dune.crest,
     rim: crater.rim,
     floor: crater.floor,
     ejecta: crater.ejecta,
@@ -291,7 +334,7 @@ function terrainColorAt(state, x, z, height) {
   const sample = terrainSample(state, x, z);
   const patch = terrainValueNoise(state.seed, x / 46, z / 46, 1701) * 0.018
     + terrainValueNoise(state.seed, x / 17, z / 17, 1707) * 0.007;
-  let shade = 0.165 + patch + sample.micro * 0.055 + sample.ridge * 0.024;
+  let shade = 0.165 + patch + sample.micro * 0.055 + sample.ridge * 0.030;
   shade += sample.rim * 0.050 + sample.ejecta * 0.022;
   shade -= sample.floor * 0.028;
   shade += terrainClamp(height * 0.008, -0.012, 0.020);
