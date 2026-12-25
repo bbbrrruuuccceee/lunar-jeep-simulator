@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V21.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural domain-warped dune terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
+**V22.1** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural domain-warped dune terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -106,8 +106,8 @@ Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip 
 - **Expansion and opacity:** radius grows with `sqrt(age)`; opacity follows `initialOpacity × (initialRadius / radius)³`.
 - **Lifetime:** a puff dies when opacity falls below 0.005 or its centre reaches the static terrain heightmap.
 - **Rendering:** soft alpha blending, warm-grey colour, no bloom or glow. Puff opacity starts at 0.60, puffs grow from a 0.30 m initial radius with stronger emission, and the five sprites per puff share one pooled Points buffer and one procedural grain/speckle shader.
-- **Vehicle blocking:** young puffs near the active rover cast a swept `THREE.Raycaster` ray against the fenders and lower chassis. A hit removes the inward normal component, damps the remaining velocity, sticks the puff to the surface and prevents it from rising through the body. Raycasts are capped at 18 per frame and limited to puffs within 5.5 m, younger than 2.2 s, with no collision against terrain.
-- **Dirt accumulation:** the Scrambler fender paint, the Scrambler lower chassis/wheelhouse materials and the Apollo fender/lower-chassis materials carry a `uDirtLevel` uniform (0–1) injected through `onBeforeCompile`. Collisions raise the target; the shader smoothly darkens the base colour with fine local mottling. The target persists per vehicle and is capped at 1.0.
+- **Vehicle blocking:** young puffs near the active rover cast swept `THREE.Raycaster` rays against the whole visual body: tub, bed, cage, fenders, lower chassis and Apollo equipment. A hit removes the inward normal component, damps the remaining velocity, sticks the puff to the surface and prevents it from rising through the body; only dirtable materials receive dirt. Lateral and underbody probes catch clouds whose centre is below the chassis, with the nearest hit selected. Raycasts are capped at 24 per frame and limited to puffs within 5.5 m, younger than 2.2 s.
+- **Dirt accumulation:** the Scrambler fender paint, the Scrambler lower chassis/wheelhouse materials and the Apollo fender/lower-chassis materials carry a `uDirtLevel` uniform (0–1) injected through `onBeforeCompile`. Collisions raise the target; the shader smoothly darkens the base colour with fine local mottling. Lower-chassis hits also splash a fraction onto the dedicated fender paint, so fenders still get dusty when the ray hits the frame inside an open wheel arch. The target persists per vehicle and is capped at 1.0.
 - **Reset:** scene regeneration calls `LunarRegolithSystem.reset()` and the Reset Vehicle action calls `resetVehicleDirt()`; both clear puffs and ease the dirt level back to 0.0 at a 1.6 s⁻¹ smoothing rate instead of snapping the material.
 
 ## Suspension
@@ -231,6 +231,13 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V22.1 whole-body dust collision and fender splash
+
+- Expanded dust collision from the dirtable fenders/lower chassis to the whole visible rover body: body panels, tub, bed, cage, fenders, lower chassis and Apollo equipment. This closes the straight-through path the user saw through the car.
+- Added lateral and underbody ray probes (from the puff centre and its upper surface) and selected the nearest hit, so expanding dust cannot rise through an open bed or pass through a fender opening. Ray budget is 24 per frame; puffs still stay capped at 100.
+- Collisions continue to slide/damp and stick; dirt accumulation remains restricted to the fender and lower-chassis materials and still resets smoothly. Lower-chassis hits splash a fraction onto the fender paint so the dedicated fender surfaces also darken.
+- All 21 diagnostics pass.
 
 ### V21.0 dust-vehicle blocking and dirt accumulation
 
@@ -749,7 +756,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V21.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V22.1 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

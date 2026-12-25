@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=21.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=22.1';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -62,8 +62,8 @@ function material(THREE, color, roughness = 1, metalness = 0) {
 // Materials used by fenders and the lower chassis get a shared accumulation
 // uniform. The dust system reads `material.userData.dirt` to raise the target;
 // this shader side smoothly darkens the surface with a fine local mottling.
-function makeDirtMaterial(THREE, material) {
-  const state = { level: 0, target: 0, uniform: { value: 0 } };
+function makeDirtMaterial(THREE, material, kind = 'chassis') {
+  const state = { level: 0, target: 0, uniform: { value: 0 }, kind };
   material.userData.dirt = state;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDirtLevel = state.uniform;
@@ -247,7 +247,7 @@ export function createVehicleVisual(THREE, scene) {
   // Dedicated fender paint plus the lower frame/liner materials are the
   // surfaces that collect dust. Keeping fender paint separate avoids dirtying
   // the hood, doors and bed.
-  finish.fender = makeDirtMaterial(THREE, finish.blue.clone());
+  finish.fender = makeDirtMaterial(THREE, finish.blue.clone(), 'fender');
   finish.frame = makeDirtMaterial(THREE, finish.frame);
   finish.liner = makeDirtMaterial(THREE, finish.liner);
   // Smooth material for the sculpted hood. The rest of the body keeps its
@@ -256,6 +256,12 @@ export function createVehicleVisual(THREE, scene) {
   hoodMaterial.flatShading = false;
   hoodMaterial.side = THREE.DoubleSide;
   hoodMaterial.needsUpdate = true;
+  // Body shell, bed, cage and lower frame all block dust. Wheel/suspension
+  // hardware stays excluded so dust can still rise from the contact patch.
+  for (const material of [
+    finish.body, finish.blue, hoodMaterial, finish.cage, finish.black, finish.blueEdge,
+    finish.frame, finish.fender, finish.liner,
+  ]) material.userData.dustCollider = true;
   const rover = new THREE.Group(), wheels = [];
   scene.add(rover);
   const addBeam = (parent, from, to, radius, mat) => beam(THREE, parent, from, to, radius, mat);
@@ -685,7 +691,12 @@ export function createApolloVehicleVisual(THREE, scene) {
   const apolloSpring = material(THREE, 0xa7aaab, 0.38, 0.50);
   const apolloFender = makeDirtMaterial(THREE, new THREE.MeshStandardMaterial({
     color: 0x9b7c55, roughness: 0.86, metalness: 0.06, side: THREE.DoubleSide,
-  }));
+  }), 'fender');
+  // Apollo body/lower-frame metals and the white equipment box block dust.
+  // Wheel mesh materials stay out of the collision list.
+  for (const material of [apolloWhite, apolloSeat, apolloGold]) {
+    material.userData.dustCollider = true;
+  }
   // The LRV body sits much lower than the Scrambler tub. Keep its frame,
   // deck, seats and equipment in a dropped group while the solver-driven
   // suspension hardware stays at the true hub positions.

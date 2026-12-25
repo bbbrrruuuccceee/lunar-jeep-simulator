@@ -126,10 +126,13 @@ export class LunarRegolithSystem {
     this.dirtMaterials = [];
     /** @type {Set<any>} */
     this.dirtMaterialSet = new Set();
+    /** @type {any[]} */
+    this.fenderMaterials = [];
     this.raycaster = new THREE.Raycaster();
     this.rayDirection = new THREE.Vector3();
+    this.rayOrigin = new THREE.Vector3();
     this.vehicleCenter = new THREE.Vector3();
-    this.raycastBudget = 18;
+    this.raycastBudget = 24;
     this.raycastsRemaining = 0;
     this.raycastMaxAge = 2.2;
     this.vehicleCollisionRadius = 5.5;
@@ -192,6 +195,7 @@ export class LunarRegolithSystem {
   setVehicleModel(model) {
     this.visualVehicle = model ?? null;
     this.dustColliders = [];
+    this.fenderMaterials = [];
     if (!model?.rover) return;
     const colliders = [];
     model.rover.traverse((object) => {
@@ -199,17 +203,23 @@ export class LunarRegolithSystem {
       const materials = Array.isArray(object.material)
         ? object.material
         : [object.material];
-      let dirtable = false;
+      let blocksDust = false;
       for (const material of materials) {
         const dirt = material?.userData?.dirt;
-        if (!dirt) continue;
-        dirtable = true;
-        if (!this.dirtMaterialSet.has(material)) {
-          this.dirtMaterialSet.add(material);
-          this.dirtMaterials.push(material);
+        if (dirt) {
+          blocksDust = true;
+          if (!this.dirtMaterialSet.has(material)) {
+            this.dirtMaterialSet.add(material);
+            this.dirtMaterials.push(material);
+          }
+          if (dirt.kind === 'fender'
+            && !this.fenderMaterials.includes(material)) {
+            this.fenderMaterials.push(material);
+          }
         }
+        if (material?.userData?.dustCollider) blocksDust = true;
       }
-      if (dirtable) colliders.push(object);
+      if (blocksDust) colliders.push(object);
     });
     this.dustColliders = colliders;
     model.rover.updateMatrixWorld(true);
@@ -565,21 +575,57 @@ export class LunarRegolithSystem {
       > this.vehicleCollisionRadius * this.vehicleCollisionRadius) return false;
     const speed = Math.hypot(puff.velocity.x, puff.velocity.y, puff.velocity.z);
     if (speed < 1e-5) return false;
-    this.raycastsRemaining--;
-    this.rayDirection.set(
-      puff.velocity.x / speed, puff.velocity.y / speed, puff.velocity.z / speed,
+
+    let bestHit = null;
+    let bestDistance = Infinity;
+    const cast = (dx, dy, dz, far, verticalOffset = 0) => {
+      if (this.raycastsRemaining <= 0) return;
+      const length = Math.hypot(dx, dy, dz);
+      if (length < 1e-8) return;
+      this.rayDirection.set(dx / length, dy / length, dz / length);
+      this.raycaster.near = 0;
+      this.raycaster.far = Math.max(0.05, far);
+      this.rayOrigin.set(puff.center.x, puff.center.y + verticalOffset, puff.center.z);
+      this.raycaster.set(this.rayOrigin, this.rayDirection);
+      this.raycastsRemaining--;
+      const hit = this.raycaster.intersectObjects(this.dustColliders, false)[0];
+      if (hit && hit.distance < bestDistance) {
+        bestHit = hit;
+        bestDistance = hit.distance;
+      }
+    };
+
+    // 1) Sweep along the actual trajectory.
+    cast(
+      puff.velocity.x, puff.velocity.y, puff.velocity.z,
+      speed * dt + puff.radius * 2.2,
     );
-    this.raycaster.near = 0;
-    this.raycaster.far = speed * dt + puff.radius * 2.2;
-    this.raycaster.set(puff.center, this.rayDirection);
-    const hits = this.raycaster.intersectObjects(this.dustColliders, false);
-    if (hits.length === 0) return false;
-    const hit = hits[0];
+    // 2) A puff beside or under the body can be moving outward/downward while
+    // its expanding volume still overlaps the fender. Probe straight out the
+    // nearest side so the fender side panels receive dirt as well.
+    const side = Math.sign(puff.center.z - this.vehicleCenter.z)
+      || Math.sign(puff.velocity.z) || 1;
+    cast(0, 0, side, puff.radius * 2.4 + 0.15, puff.radius * 0.55);
+    // 3) Underbody rays catch clouds that would otherwise pass up through the
+    // bed/floor when their centre is below the chassis.
+    if (puff.center.y < this.vehicleCenter.y) {
+      const towardX = this.vehicleCenter.x - puff.center.x;
+      const towardY = this.vehicleCenter.y - puff.center.y;
+      const towardZ = this.vehicleCenter.z - puff.center.z;
+      const distance = Math.hypot(towardX, towardY, towardZ);
+      if (distance > 1e-3 && distance < this.vehicleCollisionRadius + puff.radius) {
+        cast(towardX, towardY, towardZ, distance + puff.radius * 1.2);
+      }
+    }
+    if (!bestHit) return false;
+
+    const hit = bestHit;
     const normal = hit.face
       ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
       : new this.THREE.Vector3(0, 1, 0);
     if (normal.lengthSq() < 1e-8) normal.set(0, 1, 0);
-    if (normal.dot(this.rayDirection) > 0) normal.negate();
+    const toPuff = new this.THREE.Vector3().subVectors(puff.center, hit.point);
+    if (normal.dot(toPuff) < 0) normal.negate();
     normal.normalize();
     const normalSpeed = puff.velocity.dot(normal);
     if (normalSpeed < 0) puff.velocity.addScaledVector(normal, -normalSpeed * 0.85);
@@ -592,7 +638,19 @@ export class LunarRegolithSystem {
       : hit.object.material;
     const dirt = material?.userData?.dirt;
     if (dirt) {
-      dirt.target = Math.min(1, dirt.target + 0.008 + 0.012 * puff.opacity);
+      const amount = 0.008 + 0.012 * puff.opacity;
+      dirt.target = Math.min(1, dirt.target + amount);
+      // A cloud that coats the lower chassis also splashes the fender lips.
+      // This keeps the dedicated fender paint dirty even when the ray hits the
+      // frame first inside the open wheel arch.
+      if (dirt.kind !== 'fender') {
+        for (const fenderMaterial of this.fenderMaterials) {
+          const fenderDirt = fenderMaterial.userData?.dirt;
+          if (fenderDirt) {
+            fenderDirt.target = Math.min(1, fenderDirt.target + amount * 0.35);
+          }
+        }
+      }
     }
     return true;
   }
