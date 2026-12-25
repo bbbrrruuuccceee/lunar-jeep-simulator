@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V26.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural domain-warped dune terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
+**V27.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural domain-warped dune terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -133,7 +133,7 @@ Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip 
 - External flare hoops, the old fender-accent helper geometry and the wheel-well liner arcs are removed. The wheel openings are clean cut-outs in the grey body sides; boxy rear wheelhouse tops close the narrowed bed.
 - The hood is now a smooth, crowned shell with a blended centre power dome; the old hood slab, rectangular centre bulge and rectangular louvre vents are gone. Curved shoulder fairings roll the raised fender tops down into the hood.
 - The belly/skid plate is 2.20 m long and sits flush with the body sill. The ladder frame, crossmembers and rear crossmember are raised with it; the rear bumper and hitch are tucked up at the tail.
-- The structural chassis/floor and collider are now a straight central rectangle about 0.84 m wide. The Scrambler floor, frame rails, fender posts and inner bed walls were pulled inboard, and the Apollo outer rails/crossmembers were pulled inboard to match. Wheels, coilovers and suspension brackets sit outside that rectangle on both sides, so suspension travel no longer passes through the chassis floor. The body sides, fenders, cage and doors remain in their original positions and colours.
+- The structural chassis/collider is a straight central rectangle about 0.84 m wide and 2.68 m long. The Scrambler floor, frame rails, fender posts and inner bed walls were pulled inboard. The Apollo lower ladder was removed: its central equipment deck is now the rectangular chassis, and four separate rectangular tabs at the front/rear corners (at the lower-arm inner pivots, z = ±0.22 m) carry the bottom suspension arms. Wheels, coilovers and suspension arms sit outside the rectangle on both sides. The body sides, fenders, cage and doors remain in their original positions and colours.
 - The narrower track keeps the original arm lengths and kinematics by moving the inner suspension pivots, tie-rod inner mounts and coilover tops inboard.
 - The page and README descriptions now use the current dust-grey/taupe paint name instead of the historical blue name.
 
@@ -232,6 +232,14 @@ Copyright 2026 ASDFGhost.
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
 
 ## Version history (newest first)
+
+### V27.0 Apollo central deck and lower-arm tabs
+
+- Removed the Apollo lower ladder rails and crossmembers that crossed the lower wishbones.
+- The Apollo equipment deck is now the central rectangular chassis (2.68 m long x 0.84 m wide).
+- Added four separate rectangular lower-arm mounting tabs at the front/rear corners, at the inner pivot line (z = ±0.22 m), so the bottom arms attach cleanly outside the central rectangle.
+- The shared chassis collider is also that central 0.84 x 2.68 m rectangle.
+- The Scrambler keeps its narrowed central floor/frame, fenders and original paint; all 21 diagnostics pass.
 
 ### V26.0 central rectangular chassis clearance
 
@@ -782,7 +790,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V26.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V27.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

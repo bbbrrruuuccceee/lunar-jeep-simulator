@@ -1,9 +1,9 @@
 Lunar Rover Simulator — Change Summary
 =====================================
-Current version: V26.0 (lunar_rover_v26_0_central_chassis)
+Current version: V27.0 (lunar_rover_v27_0_apollo_chassis_tabs)
 Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
 Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
-Browser cache-busting version: ?v=26.0
+Browser cache-busting version: ?v=27.0
 
 PHYSICS
 -------
@@ -189,6 +189,12 @@ VISUALS
   warmer colour, and render five billboards with procedural grain/speckle
   mottling in the fragment shader. Hard cap remains 100 puffs; terrain remains
   strictly static.
+- V27.0 Apollo central deck and lower-arm tabs: removed the Apollo lower
+  ladder rails/crossmembers that crossed the lower wishbones; the equipment
+  deck is now the central 2.68 x 0.84 m rectangular chassis. Four rectangular
+  tabs at the front/rear corners at z=±0.22 m carry the bottom-arm inner
+  pivots. Shared chassis collider trimmed to that rectangle. Scrambler keeps
+  its narrowed central floor/frame and original paint. All 21 diagnostics pass.
 - V26.0 central rectangular chassis clearance: replaced the full-width rounded
   structural tub with a straight central rectangular collider about 0.84 m wide,
   and narrowed the Scrambler floor, frame rails, fender posts, inner bed walls
@@ -258,7 +264,7 @@ RECORD / REPLAY
 README / IMAGES
 ---------------
 - README.txt is replaced by README.md so GitHub renders Markdown and images.
-  The full version history is newest-first (currently V26.0 down to V7.1).
+  The full version history is newest-first (currently V27.0 down to V7.1).
 - media/ contains generated captures: rover hero, front suspension detail with
   the wheel removed, suspension working on the wave section, the 148 m
   test-track elevation profile, a 3D track overview and the 445-stone pile.
@@ -272,10 +278,10 @@ BUILD / UI
 - Project license: Apache License 2.0, copyright 2026 ASDFGhost. Added the full
   LICENSE text, a License section in README.md, and package.json author/license
   metadata.
-- Version text/title/footer updated to V26.0; all local module imports carry
-  ?v=26.0 cache-busting query strings.
+- Version text/title/footer updated to V27.0; all local module imports carry
+  ?v=27.0 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.
-- Tests are in diagnostics/*.mjs. Full suite passes after V26.0:
+- Tests are in diagnostics/*.mjs. Full suite passes after V27.0:
   terrain_audit, vehicle_visual_audit, suspension_connection_audit,
   wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
   drivetrain_traction_test, front_grip_test, high_speed_grip_test,
@@ -287,9 +293,9 @@ BUILD / UI
 BACKUPS
 -------
 - Current version stays uncompressed at:
-  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v26_0_central_chassis
+  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v27_0_apollo_chassis_tabs
 - All previous versions are archived in:
   /Users/bruceyan/Downloads/lunar rover sim/archive
-  (126 archives, maximum-compression .7z / .xz; validated with integrity tests).
+  (127 archives, maximum-compression .7z / .xz; validated with integrity tests).
 - Note: index.html cannot be opened directly via file:// because ES modules and
   fetch of GLB/textures are blocked; use a local HTTP server such as start_local.py.

@@ -13,7 +13,7 @@ class LocalOnlyHandler(SimpleHTTPRequestHandler):
 server = ThreadingHTTPServer(('127.0.0.1', 0), LocalOnlyHandler)
 port = server.server_address[1]
 url = f'http://127.0.0.1:{port}/index.html'
-print(f'Lunar Jeep V26.0 running locally at {url}')
+print(f'Lunar Jeep V27.0 running locally at {url}')
 print('Press Ctrl+C here to stop the server.')
 webbrowser.open(url)
 try:

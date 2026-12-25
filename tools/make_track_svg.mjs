@@ -56,7 +56,7 @@ const waveSvg = waves.map((b, i) => {
 }).join('');
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="760" viewBox="0 0 1800 760">
 <rect width="1800" height="760" fill="#070c13"/>
-<text x="90" y="54" fill="#e8eef5" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">LUNAR JEEP V26.0 · FIXED TEST TRACK</text>
+<text x="90" y="54" fill="#e8eef5" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">LUNAR JEEP V27.0 · FIXED TEST TRACK</text>
 <text x="90" y="88" fill="#8799ab" font-family="Menlo, monospace" font-size="15">148 m course · sampled from the same height function as the render and collision meshes · identical for every seed</text>
 <rect x="${X0}" y="${Y0}" width="${X1 - X0}" height="${Y1 - Y0}" fill="#0b131d" stroke="#263647"/>
 ${bandSvg}

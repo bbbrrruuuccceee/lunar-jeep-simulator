@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=26.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=27.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -41,7 +41,7 @@ export const SUSPENSION_GEOMETRY = Object.freeze({
 export const BODY_COLLIDER_LAYOUT = Object.freeze({
   // Straight central chassis rectangle: narrower than the wheel/coilover
   // envelopes so suspension can travel without passing through the body.
-  tub: { half: [2.10, 0.26, 0.40], round: 0, at: [-0.03, 0.0, 0] },
+  tub: { half: [1.34, 0.26, 0.42], round: 0, at: [-0.03, 0.0, 0] },
   parts: Object.freeze([
     { name: 'hood', half: [0.88, 0.08, 0.89], at: [1.26, 0.12, 0], round: 0.02 },
     { name: 'hoodBulge', half: [0.44, 0.0425, 0.31], at: [1.32, 0.242, 0], round: 0.015 },
@@ -824,21 +824,21 @@ export function createApolloVehicleVisual(THREE, scene) {
   }
   model.apolloFenders = apolloFenders;
 
-  // Open tubular chassis with a low equipment deck.
+  // Central rectangular chassis: the Apollo deck is the red-outline
+  // rectangle, with four separate rectangular lower-arm mounting tabs at the
+  // front/rear corners (the green sketch regions). The lower ladder is gone,
+  // so the wishbones and coilovers travel outside it instead of through it.
   for (const side of [-1, 1]) {
-    tube(V(-2.02, 0.03, side * 0.32), V(2.02, 0.03, side * 0.32), 0.047);
-    tube(V(-1.55, 0.11, side * 0.24), V(1.55, 0.11, side * 0.24), 0.032);
+    tube(V(-1.34, 0.11, side * 0.24), V(1.34, 0.11, side * 0.24), 0.032);
   }
-  for (const x of [-1.82, -0.9, 0, 0.9, 1.82]) {
-    tube(V(x, 0.03, -0.32), V(x, 0.03, 0.32), 0.030);
-  }
-  tube(V(2.02, 0.03, -0.32), V(2.02, 0.03, 0.32), 0.034);
-  tube(V(-2.02, 0.03, -0.32), V(-2.02, 0.03, 0.32), 0.034);
-  // Inner lower rails and diagonal ties to the main frame.
-  for (const x of [-1.5, 0, 1.5]) {
-    tube(V(x, 0.03, -0.32), V(x, 0.11, -0.24), 0.022);
-    tube(V(x, 0.03, 0.32), V(x, 0.11, 0.24), 0.022);
-    tube(V(x, 0.11, -0.24), V(x, 0.11, 0.24), 0.022);
+  tube(V(0, 0.11, -0.24), V(0, 0.11, 0.24), 0.022);
+  for (const wheel of WHEEL_LAYOUT) {
+    const side = Math.sign(wheel.z);
+    const tab = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.070, 0.070), apolloMetal,
+    );
+    tab.position.set(wheel.x, -0.575, side * 0.22);
+    tab.castShadow = true; tab.receiveShadow = true; rover.add(tab);
   }
   // Body-specific tubular towers and crossmembers for the shared double
   // wishbone. The arms/coilovers themselves are the actual solver-driven
@@ -863,12 +863,6 @@ export function createApolloVehicleVisual(THREE, scene) {
         V(x, upperY, side * 0.20), 0.022,
       );
     }
-    for (const p of [rest.lowerInnerFront, rest.lowerInnerRear]) {
-      supportTube(
-        V(p.x, p.y, p.z),
-        V(p.x, 0.03 - APOLLO_BODY_DROP, side * 0.32), 0.026, apolloMetal,
-      );
-    }
     for (const p of [
       rest.lowerInnerFront, rest.lowerInnerRear,
       rest.upperInnerFront, rest.upperInnerRear,
@@ -888,9 +882,9 @@ export function createApolloVehicleVisual(THREE, scene) {
       V(rest.shockTop.x, rest.shockTop.y, side * 0.48), 0.024);
   }
   const deck = new THREE.Mesh(
-    new THREE.BoxGeometry(2.72, 0.045, 0.98), apolloDark,
+    new THREE.BoxGeometry(2.68, 0.045, 0.84), apolloDark,
   );
-  deck.position.set(-0.10, 0.065, 0);
+  deck.position.set(0.0, 0.065, 0);
   deck.castShadow = true; deck.receiveShadow = true; apolloBody.add(deck);
 
   // Two hammock-style seats.
