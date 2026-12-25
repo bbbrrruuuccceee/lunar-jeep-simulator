@@ -145,11 +145,11 @@ function terrainValueNoise(seed, x, z, salt) {
 function createTerrainState(seed) {
   const duneSystems = [];
   const scaleSets = [
-    { long: [120, 180], short: [38, 56], amp: [1.80, 2.50], steep: [2.60, 3.60], gentle: [0.85, 1.15] },
-    { long: [65, 95], short: [22, 34], amp: [0.85, 1.25], steep: [2.40, 3.30], gentle: [0.90, 1.20] },
-    { long: [28, 46], short: [10, 18], amp: [0.40, 0.65], steep: [2.20, 3.00], gentle: [0.90, 1.20] },
-    { long: [11, 19], short: [5, 9], amp: [0.20, 0.34], steep: [2.00, 2.80], gentle: [1.00, 1.30] },
-    { long: [7, 13], short: [3, 6], amp: [0.10, 0.20], steep: [2.40, 3.20], gentle: [0.90, 1.20] },
+    { long: [90, 130], short: [28, 40], amp: [2.30, 3.20], steep: [2.60, 3.60], gentle: [0.85, 1.15] },
+    { long: [45, 65], short: [15, 22], amp: [1.05, 1.50], steep: [2.40, 3.30], gentle: [0.90, 1.20] },
+    { long: [20, 30], short: [7, 11], amp: [0.50, 0.78], steep: [2.20, 3.00], gentle: [0.90, 1.20] },
+    { long: [9, 14], short: [4, 6.5], amp: [0.26, 0.42], steep: [2.00, 2.80], gentle: [1.00, 1.30] },
+    { long: [5, 9], short: [2.5, 4], amp: [0.13, 0.24], steep: [2.40, 3.20], gentle: [0.90, 1.20] },
   ];
   for (let i = 0; i < scaleSets.length; i++) {
     const spec = scaleSets[i];

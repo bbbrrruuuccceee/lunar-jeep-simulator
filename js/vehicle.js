@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=22.1';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=23.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },

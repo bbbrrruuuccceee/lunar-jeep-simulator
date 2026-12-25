@@ -378,7 +378,7 @@ export class LunarRegolithSystem {
       depthTest: true,
       blending: THREE.NormalBlending,
       uniforms: {
-        uColor: { value: new THREE.Color(0.68, 0.65, 0.60) },
+        uColor: { value: new THREE.Color(0.43, 0.41, 0.37) },
         uViewportHeight: { value: this.viewportHeight },
       },
       vertexShader: `
