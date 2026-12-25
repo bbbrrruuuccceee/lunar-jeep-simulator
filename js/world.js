@@ -1,5 +1,3 @@
-import { TerrainGenerator } from './terrainGenerator.js?v=18.0';
-
 // Rapier interaction groups (membership high 16 bits, filter low 16 bits).
 // Terrain uses membership 0x0001; embedded rocks use 0x0002 so the vehicle's
 // sealed mass tub can ignore them (the tire rays still contact them). Loose
@@ -89,11 +87,224 @@ function trackReliefAt(x, z) {
   return h * zWidth;
 }
 
+
+// ---------------------------------------------------------------------------
+// Static lunar mare terrain
+//
+// The previous highland/mare rolling-hill height function is replaced by a
+// flat mare datum plus world-space features. All functions below are pure:
+// they only read a deterministic seed and never write a mesh, collider or
+// heightmap. The public FlatLunarWorld methods remain unchanged; only their
+// internal height/colour source is replaced.
+// ---------------------------------------------------------------------------
+
+const TERRAIN_CELL_SIZE = 12;
+const TERRAIN_CRATER_R_MIN = 0.16;
+const TERRAIN_CRATER_R_MAX = 7.5;
+const TERRAIN_CRATER_ALPHA = 1.45;
+const TERRAIN_CRATERS_PER_CELL = 2;
+const TERRAIN_MAX_CRATER_CACHE = 4096;
+
+function terrainClamp(value, low, high) {
+  return Math.max(low, Math.min(high, value));
+}
+
+function terrainSmoothstep(edge0, edge1, x) {
+  const t = terrainClamp((x - edge0) / Math.max(1e-12, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function terrainRandAt(seed, x, z, salt = 0) {
+  let h = (seed
+    ^ Math.imul(x | 0, 0x9e3779b1)
+    ^ Math.imul(z | 0, 0x85ebca77)
+    ^ Math.imul(salt | 0, 0xc2b2ae35)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function terrainValueNoise(seed, x, z, salt) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fz * fz * (3 - 2 * fz);
+  const a = terrainRandAt(seed, ix + salt * 17, iz + salt * 29) * 2 - 1;
+  const b = terrainRandAt(seed, ix + 1 + salt * 17, iz + salt * 29) * 2 - 1;
+  const c = terrainRandAt(seed, ix + salt * 17, iz + 1 + salt * 29) * 2 - 1;
+  const d = terrainRandAt(seed, ix + 1 + salt * 17, iz + 1 + salt * 29) * 2 - 1;
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+
+function createTerrainState(seed) {
+  const ridgeSystems = [];
+  for (let i = 0; i < 2; i++) {
+    const angle = terrainRandAt(seed, i, 101, 17) * Math.PI;
+    const longScale = 230 + terrainRandAt(seed, i, 102, 19) * 180;
+    const shortScale = 34 + terrainRandAt(seed, i, 103, 23) * 29;
+    const amplitude = 0.42 + terrainRandAt(seed, i, 104, 29) * 0.38;
+    ridgeSystems.push({
+      cx: Math.cos(angle),
+      cz: Math.sin(angle),
+      longScale,
+      shortScale,
+      warpScale: longScale * (0.45 + terrainRandAt(seed, i, 105, 31) * 0.30),
+      warpAmplitude: shortScale * (0.35 + terrainRandAt(seed, i, 106, 37) * 0.25),
+      threshold: 0.055 + terrainRandAt(seed, i, 107, 41) * 0.075,
+      highWidth: 0.075 + terrainRandAt(seed, i, 108, 43) * 0.035,
+      lowWidth: 0.030 + terrainRandAt(seed, i, 109, 47) * 0.018,
+      amplitude,
+      salt: 300 + i * 67,
+    });
+  }
+  return { seed, ridgeSystems, craterCache: new Map() };
+}
+
+function terrainRidgeSample(state, system, x, z) {
+  const u = x * system.cx + z * system.cz;
+  const v = -x * system.cz + z * system.cx;
+  const warp = system.warpAmplitude * terrainValueNoise(
+    state.seed, u / system.warpScale, 0, system.salt + 3,
+  );
+  const n = terrainValueNoise(
+    state.seed,
+    u / system.longScale,
+    (v + warp) / system.shortScale,
+    system.salt,
+  );
+  const d = n - system.threshold;
+  const width = d >= 0 ? system.highWidth : system.lowWidth;
+  const crest = Math.exp(-Math.abs(d) / Math.max(1e-5, width));
+  return { height: system.amplitude * crest, crest };
+}
+
+function terrainMicroHeight(state, x, z) {
+  const octaves = [
+    [6.4, 0.048, 1201],
+    [2.15, 0.024, 1301],
+    [0.77, 0.0115, 1401],
+    [0.27, 0.0055, 1501],
+    [0.094, 0.0024, 1601],
+  ];
+  let height = 0;
+  for (const [scale, amplitude, salt] of octaves) {
+    height += amplitude * terrainValueNoise(state.seed, x / scale, z / scale, salt);
+  }
+  return height;
+}
+
+function terrainCraterCell(state, ix, iz) {
+  const key = `${ix},${iz}`;
+  const cached = state.craterCache.get(key);
+  if (cached) return cached;
+  const craters = [];
+  const base = Math.pow(TERRAIN_CRATER_R_MIN / TERRAIN_CRATER_R_MAX, TERRAIN_CRATER_ALPHA);
+  for (let i = 0; i < TERRAIN_CRATERS_PER_CELL; i++) {
+    const u = terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 11, 211);
+    const radius = TERRAIN_CRATER_R_MIN * Math.pow(
+      1 - u * (1 - base), -1 / TERRAIN_CRATER_ALPHA,
+    );
+    const centerX = (ix + 0.10 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 13, 223) * 0.80) * TERRAIN_CELL_SIZE;
+    const centerZ = (iz + 0.10 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 17, 227) * 0.80) * TERRAIN_CELL_SIZE;
+    const depth = radius * (0.22 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 19, 229) * 0.14);
+    craters.push({
+      x: centerX,
+      z: centerZ,
+      radius,
+      depth,
+      floorRatio: 0.58 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 23, 233) * 0.10,
+      rimHeight: depth * (0.14 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 29, 239) * 0.08),
+      ejectaHeight: depth * (0.025 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 31, 241) * 0.020),
+    });
+  }
+  state.craterCache.set(key, craters);
+  if (state.craterCache.size > TERRAIN_MAX_CRATER_CACHE) {
+    const oldest = state.craterCache.keys().next().value;
+    if (oldest !== undefined) state.craterCache.delete(oldest);
+  }
+  return craters;
+}
+
+function terrainCraterField(state, x, z) {
+  const cx = Math.floor(x / TERRAIN_CELL_SIZE);
+  const cz = Math.floor(z / TERRAIN_CELL_SIZE);
+  let height = 0;
+  let rim = 0;
+  let floor = 0;
+  let ejecta = 0;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const craters = terrainCraterCell(state, cx + dx, cz + dz);
+      for (const crater of craters) {
+        const distance = Math.hypot(x - crater.x, z - crater.z);
+        const u = distance / crater.radius;
+        if (u > 2.35) continue;
+        let contribution = 0;
+        const floorEdge = crater.floorRatio;
+        if (u <= floorEdge) {
+          contribution = -crater.depth;
+          floor = Math.max(floor, 1 - terrainSmoothstep(floorEdge * 0.68, floorEdge, u));
+        } else if (u < 1) {
+          const t = (u - floorEdge) / (1 - floorEdge);
+          contribution = -crater.depth
+            + (crater.depth + crater.rimHeight) * t * t * (3 - 2 * t);
+          rim = Math.max(rim, terrainSmoothstep(0.80, 1, u));
+        } else if (u <= 1.2) {
+          contribution = crater.rimHeight * (1 - terrainSmoothstep(1, 1.2, u));
+          rim = Math.max(rim, 1 - terrainSmoothstep(1.05, 1.20, u));
+        } else {
+          const blanket = terrainSmoothstep(1.2, 1.42, u)
+            * (1 - terrainSmoothstep(1.75, 2.35, u));
+          contribution = crater.ejectaHeight * blanket;
+          ejecta = Math.max(ejecta, blanket);
+        }
+        height += contribution;
+      }
+    }
+  }
+  return { height, rim, floor, ejecta };
+}
+
+function terrainSample(state, x, z) {
+  const micro = terrainMicroHeight(state, x, z);
+  let ridgeHeight = 0;
+  let ridgeCrest = 0;
+  for (const system of state.ridgeSystems) {
+    const ridge = terrainRidgeSample(state, system, x, z);
+    ridgeHeight += ridge.height;
+    ridgeCrest = Math.max(ridgeCrest, ridge.crest);
+  }
+  const crater = terrainCraterField(state, x, z);
+  return {
+    height: micro + ridgeHeight + crater.height,
+    micro,
+    ridge: ridgeCrest,
+    rim: crater.rim,
+    floor: crater.floor,
+    ejecta: crater.ejecta,
+  };
+}
+
+function terrainColorAt(state, x, z, height) {
+  const sample = terrainSample(state, x, z);
+  const patch = terrainValueNoise(state.seed, x / 46, z / 46, 1701) * 0.018
+    + terrainValueNoise(state.seed, x / 17, z / 17, 1707) * 0.007;
+  let shade = 0.165 + patch + sample.micro * 0.055 + sample.ridge * 0.024;
+  shade += sample.rim * 0.050 + sample.ejecta * 0.022;
+  shade -= sample.floor * 0.028;
+  shade += terrainClamp(height * 0.008, -0.012, 0.020);
+  shade = terrainClamp(shade, 0.090, 0.360);
+  return [shade * 1.025, shade, shade * 0.935];
+}
+
 export class FlatLunarWorld {
-  constructor({ THREE, RAPIER, scene, testTrack = false }) {
+  constructor({ THREE, RAPIER, scene }) {
     this.THREE = THREE; this.RAPIER = RAPIER; this.scene = scene;
-    this.testTrack = testTrack;
-    this.terrainGenerator = null;
+    this.testTrack = false;
+    this.terrainState = createTerrainState(1);
+    this.regolith = null;
     this.seed = 1; this.chunks = new Map(); this.center = null;
     this.chunkSize = 24; this.resolution = 40; this.radius = 2;
     this.sharedMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0, vertexColors: true });
@@ -119,7 +330,7 @@ export class FlatLunarWorld {
   }
 
   baseHeightAt(x, z) {
-    return this.terrainGenerator ? this.terrainGenerator.heightAt(x, z) : 0;
+    return terrainSample(this.terrainState, x, z).height;
   }
 
   heightAt(x, z) {
@@ -151,8 +362,8 @@ export class FlatLunarWorld {
 
   createSurface(seed, physicsWorld) {
     this.clear(physicsWorld); this.seed = seed >>> 0; this.center = null;
-    this.terrainGenerator = new TerrainGenerator({ seed: this.seed });
-    this.trackBaseY = this.testTrack ? this.terrainGenerator.heightAt(0, 0) : undefined;
+    this.terrainState = createTerrainState(this.seed);
+    this.trackBaseY = this.testTrack ? this.baseHeightAt(0, 0) : undefined;
     this.updateAround(0, 0, physicsWorld);
     return { chunks: this.chunks.size };
   }
@@ -356,6 +567,7 @@ export class FlatLunarWorld {
   }
 
   disposeChunk(chunk, physicsWorld) {
+    this.regolith?.detachChunk(chunk);
     this.scene.remove(chunk.group);
     chunk.group.traverse(o => {
       if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
@@ -390,7 +602,7 @@ export class FlatLunarWorld {
       const dz = (this.heightAt(originX + x, originZ + z + delta) - this.heightAt(originX + x, originZ + z - delta)) / (2 * delta);
       const normal = new THREE.Vector3(-dx, 1, -dz).normalize();
       normals.push(normal.x, normal.y, normal.z);
-      colors.push(...this.terrainGenerator.colorAt(originX + x, originZ + z, h));
+      colors.push(...terrainColorAt(this.terrainState, originX + x, originZ + z, h));
     }
     for (let iz = 0; iz < n; iz++) for (let ix = 0; ix < n; ix++) {
       const a = iz * (n + 1) + ix, b = a + 1, c = a + n + 1, d = c + 1;
@@ -419,6 +631,7 @@ export class FlatLunarWorld {
       group, body, looseRocks, cavityRocks, cx, cz, mesh, geometry,
       originX, originZ,
     };
+    this.regolith?.attachChunk(chunk);
     return chunk;
   }
 

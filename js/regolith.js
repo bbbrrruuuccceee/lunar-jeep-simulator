@@ -1,15 +1,18 @@
 // @ts-check
 
 /**
- * Analytical lunar dust-puff system.
+ * Lunar regolith interaction module.
  *
- * There are no simulated grains. Each active entity is a soft, expanding
- * cloud whose centre follows a ballistic trajectory. Its radius grows with
- * sqrt(age), its opacity falls as 1 / radius^3, and it dies when that opacity
- * drops below a threshold or when its centre reaches the static terrain.
+ * The module keeps its original public class and method names so the
+ * application loader and world integration stay compatible, but the internals
+ * are now an analytical dust-puff cloud. There are no grain entities, grain
+ * instancing, deposition buffers or terrain-deformation textures.
  *
- * The visual consists of five overlapping billboard sprites per puff. All
- * buffers and puff objects are preallocated and recycled from a fixed pool.
+ * Each puff is a soft expanding cloud. Its centre follows a ballistic
+ * trajectory, its radius grows with sqrt(age), its opacity falls as
+ * 1 / radius^3, and it dies when opacity drops below a threshold or when its
+ * centre reaches the static terrain. The visual is five overlapping billboard
+ * sprites per puff, drawn from one pooled Points buffer.
  */
 
 const TAU = Math.PI * 2;
@@ -51,50 +54,59 @@ function horizontal(v) {
  *   radius: number,
  *   initialOpacity: number,
  *   opacity: number,
+ *   seed: number,
  *   center: { x: number, y: number, z: number },
  *   velocity: { x: number, y: number, z: number },
  * }} Puff
  */
 
-export class DustCloudSystem {
+export class LunarRegolithSystem {
   /**
    * @param {{
    *   THREE: any,
+   *   world: any,
    *   scene: any,
-   *   heightAt: (x: number, z: number) => number,
-   *   maxPuffs?: number,
-   *   viewportHeight?: number,
+   *   heightmap?: (x: number, z: number) => number,
+   *   maxGrains?: number,
    * }} options
    */
-  constructor({
-    THREE, scene, heightAt, maxPuffs = MAX_PUFFS, viewportHeight = 800,
-  }) {
+  constructor({ THREE, world, scene, heightmap, maxGrains = 4000 }) {
     this.THREE = THREE;
+    this.world = world;
     this.scene = scene;
-    this.heightAt = heightAt;
-    this.maxPuffs = clamp(Math.floor(maxPuffs), 1, MAX_PUFFS);
+    this.heightmap = heightmap ?? ((x, z) => world.heightAt(x, z));
+    // The historical constructor argument is retained for API compatibility;
+    // the analytical system is hard-capped at 100 puffs.
+    this.maxPuffs = Math.max(
+      1,
+      Math.min(MAX_PUFFS, Number.isFinite(maxGrains) ? Math.floor(maxGrains) : MAX_PUFFS),
+    );
     this.spritesPerPuff = SPRITES_PER_PUFF;
-    this.viewportHeight = Math.max(1, viewportHeight);
+    this.viewportHeight = Math.max(
+      1,
+      (Number(globalThis.innerHeight) || 800)
+        * Math.min(Number(globalThis.devicePixelRatio) || 1, 2),
+    );
     this.gravity = GRAVITY;
     this.nominalWheelLoad = 1000;
 
-    // Physical/art-direction constants. The initial speed itself is always
+    // Physical/art-direction constants. Initial speed is always
     // slipRatio * wheelSurfaceSpeed * couplingCoefficient.
-    this.couplingCoefficient = 1.0;
+    this.couplingCoefficient = 1.5;
     this.coneSpreadDegrees = 40; // full apex angle of the ejection cone
-    this.ejectionElevationDegrees = 34;
-    this.initialRadius = 0.18;
-    this.expansionCoefficient = 0.28;
-    this.initialOpacity = 0.22;
-    this.minimumOpacity = 0.004;
-    this.maximumOpacity = 0.22;
-    this.emissionRatePerWheel = 24;
-    this.emissionSlipFull = 0.08;
-    this.minimumSlip = 0.008;
-    this.minimumSurfaceSpeed = 0.05;
+    this.ejectionElevationDegrees = 42;
+    this.initialRadius = 0.30;
+    this.expansionCoefficient = 0.32;
+    this.initialOpacity = 0.60;
+    this.minimumOpacity = 0.005;
+    this.maximumOpacity = 0.60;
+    this.emissionRatePerWheel = 60;
+    this.emissionSlipFull = 0.03;
+    this.minimumSlip = 0.003;
+    this.minimumSurfaceSpeed = 0.03;
     this.minimumLoad = 20;
-    this.maximumSpawnsPerWheelPerUpdate = 3;
-    this.spriteOpacityFactor = 0.22;
+    this.maximumSpawnsPerWheelPerUpdate = 6;
+    this.spriteOpacityFactor = 0.28;
 
     /** @type {WheelSample[]} */
     this.wheelSamples = [];
@@ -104,45 +116,73 @@ export class DustCloudSystem {
     this.puffs = [];
     this.cursor = 0;
 
-    // The five offsets are expressed in puff-radius units. They are fixed so
-    // each puff reads as one volume rather than as five independent grains.
+    // Five fixed offsets in puff-radius units turn one cloud into one volume
+    // without introducing particle behaviour.
     this.spriteOffsets = [
       [0.00, 0.00, 0.00],
-      [0.42, 0.23, 0.20],
-      [-0.36, -0.18, 0.28],
-      [0.20, -0.34, -0.30],
-      [-0.28, 0.30, -0.26],
+      [0.48, 0.28, 0.23],
+      [-0.42, -0.20, 0.32],
+      [0.22, -0.38, -0.34],
+      [-0.32, 0.34, -0.30],
     ];
-    this.spriteScale = [1.00, 0.92, 0.88, 0.90, 0.86];
+    this.spriteScale = [1.18, 1.06, 0.98, 1.02, 0.96];
     this.spriteAlphaScale = [1.00, 0.82, 0.78, 0.80, 0.76];
 
     this._createPool();
     this._createRenderable();
   }
 
-  /** @returns {number} */
-  get activePuffCount() {
-    let count = 0;
-    for (const puff of this.puffs) if (puff.active) count++;
-    return count;
-  }
+  /** Legacy hook retained for the world's chunk lifecycle. */
+  attachChunk() {}
 
-  /** @param {number} heightInPixels */
-  setViewportHeight(heightInPixels) {
-    this.viewportHeight = Math.max(1, heightInPixels);
-    if (this.material?.uniforms?.uViewportHeight) {
-      this.material.uniforms.uViewportHeight.value = this.viewportHeight;
-    }
+  /** Legacy hook retained for the world's chunk lifecycle. */
+  detachChunk() {}
+
+  /** Legacy terrain query retained for API compatibility. */
+  getDirtyTerrainChunks() {
+    return [];
   }
 
   /**
-   * Capture one vehicle's wheel contact state. The dust system remains
-   * independent of the physics model: it only reads these samples.
+   * Legacy state accessor retained for API compatibility. The terrain is
+   * static, so the deformation/deposition buffers are empty.
+   */
+  getState() {
+    return {
+      deform: new Float32Array(0),
+      deposit: new Float32Array(0),
+      dirty: false,
+    };
+  }
+
+  /** @param {number} x @param {number} z */
+  heightAt(x, z) {
+    return this.heightmap(x, z);
+  }
+
+  /** Legacy deposit query retained for API compatibility. */
+  depositAt() {
+    return 0;
+  }
+
+  reset() {
+    for (const puff of this.puffs) puff.active = false;
+    this.cursor = 0;
+    this.emissionAccumulators.fill(0);
+    this.wheelSamples.length = 0;
+    this._uploadSprites();
+  }
+
+  /**
+   * Capture one vehicle's wheel contact state. The dust system only reads
+   * these samples and never changes vehicle or terrain physics.
    * @param {any} vehicle
    * @param {any} chassis
    * @param {any} config
+   * @param {{ x:number, y:number, z:number }} [viewPosition]
    */
-  syncVehicle(vehicle, chassis, config) {
+  syncVehicle(vehicle, chassis, config, viewPosition) {
+    void viewPosition;
     const THREE = this.THREE;
     this.nominalWheelLoad = Math.max(1, (config.mass * config.gravity) / 4);
     const rotation = chassis.rotation();
@@ -183,25 +223,18 @@ export class DustCloudSystem {
    */
   update(dt) {
     if (!(dt > 0)) return;
+    this._updateViewportHeight();
     this._emit(dt);
     this._integrate(dt);
     this._uploadSprites();
   }
 
-  reset() {
-    for (const puff of this.puffs) puff.active = false;
-    this.cursor = 0;
-    this.emissionAccumulators.fill(0);
-    this.wheelSamples.length = 0;
-    this._uploadSprites();
-  }
-
-  dispose() {
-    if (this.points) {
-      this.scene.remove(this.points);
-      this.points.geometry.dispose();
-      this.points.material.dispose();
-      this.points = null;
+  _updateViewportHeight() {
+    const height = Number(globalThis.innerHeight) || 800;
+    const pixelRatio = Math.min(Number(globalThis.devicePixelRatio) || 1, 2);
+    this.viewportHeight = Math.max(1, height * pixelRatio);
+    if (this.material?.uniforms?.uViewportHeight) {
+      this.material.uniforms.uViewportHeight.value = this.viewportHeight;
     }
   }
 
@@ -214,6 +247,7 @@ export class DustCloudSystem {
       radius: this.initialRadius,
       initialOpacity: this.initialOpacity,
       opacity: 0,
+      seed: 0,
       center: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
     }));
@@ -226,6 +260,7 @@ export class DustCloudSystem {
     this.positions = new Float32Array(capacity * 3);
     this.sizes = new Float32Array(capacity);
     this.alphas = new Float32Array(capacity);
+    this.seeds = new Float32Array(capacity);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(
       'position',
@@ -239,6 +274,10 @@ export class DustCloudSystem {
       'aAlpha',
       new THREE.BufferAttribute(this.alphas, 1).setUsage(THREE.DynamicDrawUsage),
     );
+    geometry.setAttribute(
+      'aSeed',
+      new THREE.BufferAttribute(this.seeds, 1).setUsage(THREE.DynamicDrawUsage),
+    );
     geometry.setDrawRange(0, capacity);
     this.geometry = geometry;
     this.material = new THREE.ShaderMaterial({
@@ -247,31 +286,56 @@ export class DustCloudSystem {
       depthTest: true,
       blending: THREE.NormalBlending,
       uniforms: {
-        uColor: { value: new THREE.Color(0.63, 0.61, 0.57) },
+        uColor: { value: new THREE.Color(0.68, 0.65, 0.60) },
         uViewportHeight: { value: this.viewportHeight },
       },
       vertexShader: `
         attribute float aSize;
         attribute float aAlpha;
+        attribute float aSeed;
         uniform float uViewportHeight;
         varying float vAlpha;
+        varying float vSeed;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           float focal = projectionMatrix[1][1] * uViewportHeight * 0.5;
           gl_PointSize = clamp(aSize * focal / max(0.1, -mv.z), 1.0, 512.0);
           vAlpha = aAlpha;
+          vSeed = aSeed;
         }
       `,
       fragmentShader: `
         uniform vec3 uColor;
         varying float vAlpha;
+        varying float vSeed;
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float valueNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
         void main() {
           vec2 p = gl_PointCoord - vec2(0.5);
           float r = length(p);
-          float soft = 1.0 - smoothstep(0.08, 0.50, r);
+          float soft = 1.0 - smoothstep(0.04, 0.50, r);
           if (soft <= 0.0 || vAlpha <= 0.0) discard;
-          gl_FragColor = vec4(uColor, vAlpha * soft);
+          vec2 seedOffset = vec2(vSeed, vSeed * 0.73);
+          float cloud = valueNoise(gl_PointCoord * vec2(8.0, 8.0) + seedOffset);
+          float grain = valueNoise(gl_PointCoord * vec2(27.0, 27.0) - seedOffset * 0.37);
+          float mottled = 0.42 + cloud * 0.28 + grain * 0.34;
+          float speckle = smoothstep(0.46, 0.68, grain);
+          mottled *= 0.62 + speckle * 0.72;
+          gl_FragColor = vec4(uColor, vAlpha * soft * clamp(mottled, 0.0, 1.25));
         }
       `,
     });
@@ -312,11 +376,8 @@ export class DustCloudSystem {
     const THREE = this.THREE;
     const puff = this.puffs[this.cursor];
     this.cursor = (this.cursor + 1) % this.maxPuffs;
-
-    // Contact-surface speed is used only when the wheel is actually moving.
     const random = Math.random;
-    const nx = sample.nx, ny = sample.ny, nz = sample.nz;
-    const normal = new THREE.Vector3(nx, ny, nz);
+    const normal = new THREE.Vector3(sample.nx, sample.ny, sample.nz);
     if (normal.lengthSq() < 1e-6) normal.set(0, 1, 0);
     normal.normalize();
 
@@ -362,20 +423,20 @@ export class DustCloudSystem {
     puff.age = 0;
     puff.initialRadius = this.initialRadius * (0.82 + random() * 0.36);
     puff.radius = puff.initialRadius;
-    puff.initialOpacity = this.initialOpacity * (0.82 + random() * 0.18);
+    puff.initialOpacity = this.initialOpacity * (0.92 + random() * 0.08);
     puff.opacity = Math.min(this.maximumOpacity, puff.initialOpacity);
+    puff.seed = random() * 100;
     puff.center.set(
-      sample.x + normal.x * 0.08 + side.x * (random() - 0.5) * sample.tireWidth * 0.5,
-      sample.y + normal.y * 0.08 + side.y * (random() - 0.5) * sample.tireWidth * 0.5,
-      sample.z + normal.z * 0.08 + side.z * (random() - 0.5) * sample.tireWidth * 0.5,
+      sample.x + normal.x * 0.22 + side.x * (random() - 0.5) * sample.tireWidth * 0.5,
+      sample.y + normal.y * 0.22 + side.y * (random() - 0.5) * sample.tireWidth * 0.5,
+      sample.z + normal.z * 0.22 + side.z * (random() - 0.5) * sample.tireWidth * 0.5,
     );
     puff.velocity.copy(dir).multiplyScalar(initialSpeed);
   }
 
   /** @param {number} dt */
   _emit(dt) {
-    const activeSamples = this.wheelSamples;
-    for (const sample of activeSamples) {
+    for (const sample of this.wheelSamples) {
       this._emitFromWheel(sample, dt);
     }
   }
@@ -409,6 +470,7 @@ export class DustCloudSystem {
           this.positions[base + 2] = 0;
           this.sizes[cursor] = 0;
           this.alphas[cursor] = 0;
+          this.seeds[cursor] = 0;
           cursor++;
           continue;
         }
@@ -417,15 +479,15 @@ export class DustCloudSystem {
         this.positions[base + 1] = puff.center.y + offset[1] * puff.radius;
         this.positions[base + 2] = puff.center.z + offset[2] * puff.radius;
         this.sizes[cursor] = puff.radius * 2 * this.spriteScale[spriteIndex];
-        // The five soft sprites overlap; the per-sprite factor keeps the
-        // additive visual coverage near the requested 0.15-0.25 peak.
         this.alphas[cursor] = puff.opacity * this.spriteOpacityFactor
           * this.spriteAlphaScale[spriteIndex];
+        this.seeds[cursor] = puff.seed + spriteIndex * 7.13;
         cursor++;
       }
     }
     this.geometry.attributes.position.needsUpdate = true;
     this.geometry.attributes.aSize.needsUpdate = true;
     this.geometry.attributes.aAlpha.needsUpdate = true;
+    this.geometry.attributes.aSeed.needsUpdate = true;
   }
 }

@@ -4,7 +4,7 @@ import { FlatLunarWorld, hashString } from '../js/world.js';
 
 await RAPIER.init();
 const seedText = process.argv[2] ?? 'highlands-audit';
-const terrain = new FlatLunarWorld({ THREE, RAPIER, scene: new THREE.Scene(), testTrack: false });
+const terrain = new FlatLunarWorld({ THREE, RAPIER, scene: new THREE.Scene() });
 const physicsWorld = new RAPIER.World({ x: 0, y: -1.62, z: 0 });
 terrain.createSurface(hashString(seedText), physicsWorld);
 

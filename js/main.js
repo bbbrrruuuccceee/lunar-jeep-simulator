@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=18.0';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=19.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,10 +15,10 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=18.0';
-import { RoverCamera } from './camera.js?v=18.0';
-import { loadMoonRock } from './rockModel.js?v=18.0';
-import { DustCloudSystem } from './dustCloud.js?v=18.0';
+} from './vehicle.js?v=19.0';
+import { RoverCamera } from './camera.js?v=19.0';
+import { loadMoonRock } from './rockModel.js?v=19.0';
+import { LunarRegolithSystem } from './regolith.js?v=19.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -43,7 +43,7 @@ let renderer, scene, camera, roverModel, lunarWorld, cameraRig, sun, sunTarget;
 let vehicleModels = null;
 let vehicleRigs = null;
 let vehicleMode = 'scrambler';
-let physicsWorld, chassis, vehicle, dustCloudSystem, lastSafe = { x: 0, z: 0 };
+let physicsWorld, chassis, vehicle, regolithSystem, lastSafe = { x: 0, z: 0 };
 let moonRockAsset = null;
 let physicsReady = false;
 let photoCamera = null;
@@ -160,19 +160,17 @@ function setupGraphics() {
   scene.add(fill);
 
   addStars();
-  lunarWorld = new FlatLunarWorld({ THREE, RAPIER, scene, testTrack: false });
+  lunarWorld = new FlatLunarWorld({ THREE, RAPIER, scene });
   vehicleModels = {
     scrambler: createVehicleVisual(THREE, scene),
     apollo: createApolloVehicleVisual(THREE, scene),
   };
   roverModel = vehicleModels.scrambler;
   cameraRig = new RoverCamera(THREE, camera);
-  dustCloudSystem = new DustCloudSystem({
-    THREE,
-    scene,
-    heightAt: (x, z) => lunarWorld.heightAt(x, z),
-    viewportHeight: renderer.domElement.height || 800,
+  regolithSystem = new LunarRegolithSystem({
+    THREE, world: lunarWorld, scene, heightmap: (x, z) => lunarWorld.heightAt(x, z),
   });
+  lunarWorld.regolith = regolithSystem;
   resize();
 }
 
@@ -180,7 +178,6 @@ function resize() {
   if (!renderer) return;
   const bounds = viewport.getBoundingClientRect();
   renderer.setSize(bounds.width, bounds.height, false);
-  dustCloudSystem?.setViewportHeight(renderer.domElement.height);
   camera.aspect = bounds.width / bounds.height;
   camera.updateProjectionMatrix();
 }
@@ -198,7 +195,7 @@ function initializePhysics() {
   physicsWorld.maxCcdSubsteps = 4;
   physicsWorld.integrationParameters.normalizedAllowedLinearError = 0.002;
   if (moonRockAsset) lunarWorld.setRockModel(moonRockAsset.geometry, moonRockAsset.material);
-  dustCloudSystem?.reset();
+  regolithSystem?.reset();
   const terrainInfo = lunarWorld.createSurface(seed, physicsWorld);
   rollover.heightAt = (x, z) => lunarWorld.heightAt(x, z);
   vehicleRigs = {};
@@ -489,10 +486,10 @@ function renderFrame(now) {
     } else {
       cameraRig.update(deltaTime, roverModel.rover, (x, z) => lunarWorld.heightAt(x, z));
     }
-    dustCloudSystem?.syncVehicle(vehicle, chassis, VEHICLE_CONFIG, camera.position);
+    regolithSystem?.syncVehicle(vehicle, chassis, VEHICLE_CONFIG, camera.position);
   }
 
-  dustCloudSystem?.update(deltaTime);
+  regolithSystem?.update(deltaTime);
   renderer.render(scene, camera);
   requestAnimationFrame(renderFrame);
 }
@@ -592,7 +589,7 @@ function installPhotoMode() {
     get renderer3d() { return renderer; },
     get camera3d() { return camera; },
     get world3d() { return lunarWorld; },
-    get dustCloud3d() { return dustCloudSystem; },
+    get regolith3d() { return regolithSystem; },
     get THREE() { return THREE; },
     hideUi() { document.body.classList.add('photo-mode'); },
     showUi() { document.body.classList.remove('photo-mode'); },
