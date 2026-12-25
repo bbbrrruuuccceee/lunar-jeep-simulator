@@ -242,6 +242,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 - Scaled all scattered boulder radii to 60%: normal boulders are now 0.17–0.44 m base radius (previous 0.28–0.74 m); rare giants are now 1.3–2.3 m (previous 2.2–3.8 m).
 - The 1/1000 giant chance, 24 m chunk placement, seam checks, fixed/loose classification and collision membership are unchanged.
 - Visual checks confirm the background rocks are noticeably smaller; all 21 diagnostics pass.
+- Spring clearance patch: the coil spring, upper wishbone tubes and upper ball joint were slimmed visually so the spring no longer intersects the upper suspension. Physical shock hardpoints and force calculations are unchanged. Cache key is `?v=29.0.2`; the visible release remains V29.0.
 
 ### V28.0 body force path, rear box and wheel-load realism
 

@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=29.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=29.0.2';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -32,8 +32,10 @@ export const WHEEL_GEOMETRY = Object.freeze({
 // the coilover runs from the chassis shock tower down to the hub carrier.
 export const SUSPENSION_GEOMETRY = Object.freeze({
   ...DOUBLE_WISHBONE_GEOMETRY,
-  coilRadius: 0.045,
-  coilWireRadius: 0.009,
+  // Visual-only slim coil: clears the upper wishbone/ball joint without moving
+  // the physical shock hardpoints.
+  coilRadius: 0.031,
+  coilWireRadius: 0.008,
 });
 
 // Collider envelopes shared with the diagnostics so the physical chassis,
@@ -561,12 +563,12 @@ export function createVehicleVisual(THREE, scene) {
     const lowerArmRear = makeLink(finish.damper, 0.022);
     const lowerCrossbar = makeLink(finish.spring, 0.020);
     const lowerInnerCrossbar = makeLink(finish.spring, 0.020);
-    const upperArm = makeLink(finish.damper, 0.020);
-    const upperArmRear = makeLink(finish.damper, 0.020);
+    const upperArm = makeLink(finish.damper, 0.015);
+    const upperArmRear = makeLink(finish.damper, 0.015);
     const upright = makeLink(finish.trim, 0.038);
     const hubSpindle = makeLink(finish.rim, 0.035);
     const lowerBallJoint = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), finish.rim);
-    const upperBallJoint = new THREE.Mesh(new THREE.SphereGeometry(0.040, 14, 10), finish.trim);
+    const upperBallJoint = new THREE.Mesh(new THREE.SphereGeometry(0.012, 14, 10), finish.trim);
     const springSeatBottom = makeLink(finish.seat, 0.078);
     const springSeatTop = makeLink(finish.seat, 0.078);
     lowerBallJoint.castShadow = true; upperBallJoint.castShadow = true;

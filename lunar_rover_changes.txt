@@ -3,7 +3,7 @@ Lunar Rover Simulator — Change Summary
 Current version: V29.0 (lunar_rover_v29_0_smaller_rocks)
 Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
 Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
-Browser cache-busting version: ?v=29.0
+Browser cache-busting version: ?v=29.0.2
 
 PHYSICS
 -------
@@ -192,6 +192,8 @@ VISUALS
 - V29.0 smaller scattered boulders: scaled all boulder radii to 60%.
   Normal boulders now 0.17-0.44 m base radius, rare giants 1.3-2.3 m;
   placement/chance/collision classification scaled to match. All 21 pass.
+  Spring-clearance patch: slim visual coil, upper wishbone tubes and upper ball
+  joint; physical shock hardpoints unchanged. Cache key ?v=29.0.2.
 - V28.0 body force path, rear box and wheel-load realism: removed the
   floating Apollo front lamp pair; added a central-deck bracket for the
   high-gain umbrella base; added a closed rear box-section crossmember
@@ -291,7 +293,7 @@ BUILD / UI
   LICENSE text, a License section in README.md, and package.json author/license
   metadata.
 - Version text/title/footer updated to V29.0; all local module imports carry
-  ?v=29.0 cache-busting query strings.
+  ?v=29.0.2 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.
 - Tests are in diagnostics/*.mjs. Full suite passes after V29.0:
   terrain_audit, vehicle_visual_audit, suspension_connection_audit,
