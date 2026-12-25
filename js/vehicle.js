@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=29.0.2';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=29.1';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -573,6 +573,7 @@ export function createVehicleVisual(THREE, scene) {
     const springSeatTop = makeLink(finish.seat, 0.078);
     lowerBallJoint.castShadow = true; upperBallJoint.castShadow = true;
     rover.add(lowerBallJoint, upperBallJoint);
+    const lowerShockBracket = makeLink(finish.spring, 0.020);
     const lowerMount = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), finish.rim);
     lowerMount.castShadow = true; rover.add(lowerMount);
     const upperMount = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.055, 0.085), finish.damper);
@@ -622,7 +623,7 @@ export function createVehicleVisual(THREE, scene) {
     rover.userData.suspension.push({
       wheel, coil, damperBody, damperRod, lowerArmFront, lowerArmRear,
       lowerCrossbar, lowerInnerCrossbar, upperArm, upperArmRear,
-      upright, hubSpindle, lowerMount,
+      upright, hubSpindle, lowerMount, lowerShockBracket,
       lowerBallJoint, upperBallJoint,
       springSeatBottom, springSeatTop,
     });
@@ -689,6 +690,7 @@ export function createApolloVehicleVisual(THREE, scene) {
       upright: apolloDark,
       hubSpindle: apolloMetal,
       lowerMount: apolloMetal,
+      lowerShockBracket: apolloMetal,
       lowerBallJoint: apolloMetal,
       upperBallJoint: apolloDark,
       springSeatBottom: apolloGold,
@@ -837,7 +839,7 @@ export function createApolloVehicleVisual(THREE, scene) {
   for (const wheel of WHEEL_LAYOUT) {
     const side = Math.sign(wheel.z);
     const tab = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.070, 0.070), apolloMetal,
+      new THREE.BoxGeometry(0.62, 0.070, 0.070), apolloMetal,
     );
     tab.position.set(wheel.x, -0.575, side * 0.22);
     tab.castShadow = true; tab.receiveShadow = true; rover.add(tab);
@@ -845,7 +847,7 @@ export function createApolloVehicleVisual(THREE, scene) {
   // Rear box-section crossmember tying both rear lower-arm mounts and the
   // deck into a closed section, so torsional loads have a direct load path.
   const rearBox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.14, 0.44), apolloMetal,
+    new THREE.BoxGeometry(0.62, 0.14, 0.44), apolloMetal,
   );
   rearBox.position.set(-1.50, -0.57, 0);
   rearBox.castShadow = true; rearBox.receiveShadow = true; rover.add(rearBox);
@@ -1249,10 +1251,11 @@ export function suspensionKinematics(meta, suspensionLength) {
   } else {
     result = activeSuspensionModel.kinematics(meta, suspensionLength, WHEEL_REST_CENTER_Y);
   }
-  // Front wheels are constrained to vertical travel only: remove the small
-  // track scrub from the wishbone arc so the wheel never translates fore/aft
-  // or sideways relative to the chassis while steering or compressing.
-  if (meta.x > 0) {
+  // Keep every wheel at its chassis track position while compressing: the
+  // wider wishbone inner pivots otherwise make the unconstrained rear track
+  // scrub large enough to pull the tyre into the bed sidewall. This removes
+  // only the lateral arc component, leaving camber and vertical travel intact.
+  if (Math.abs(meta.x) > 0) {
     const dz = meta.z - result.hub.z;
     if (Math.abs(dz) > 1e-9) {
       result.hub.z = meta.z;
@@ -2228,6 +2231,8 @@ export function refreshVehicle(
     setBeamBetween(THREE, part.lowerCrossbar, frontAtShock, rearAtShock);
     setBeamBetween(THREE, part.lowerInnerCrossbar,
       vec(kin.lowerInnerFront), vec(kin.lowerInnerRear));
+    setBeamBetween(THREE, part.lowerShockBracket,
+      frontAtShock.clone().add(rearAtShock).multiplyScalar(0.5), bottom);
     setBeamBetween(THREE, part.upperArm, vec(kin.upperInnerFront), vec(kin.upperBallJoint));
     setBeamBetween(THREE, part.upperArmRear, vec(kin.upperInnerRear), vec(kin.upperBallJoint));
     setBeamBetween(THREE, part.upright, lowerBall, upperBall);

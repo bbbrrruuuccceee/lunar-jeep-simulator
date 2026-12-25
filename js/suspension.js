@@ -97,14 +97,15 @@ export const DOUBLE_WISHBONE_GEOMETRY = Object.freeze({
   lowerBall: { y: -0.08, z: 0.25 },
   upperPivot: { y: 0.455, z: 0.20 },
   upperBall: { y: 0.315, z: 0.36 },
-  lowerPivotSpreadX: 0.16,
-  upperPivotSpreadX: 0.13,
+  lowerPivotSpreadX: 0.26,
+  upperPivotSpreadX: 0.30,
   lowerBallX: 0.02,
   upperBallX: -0.05,
   tieRodInner: { xOffset: -0.16, yOffset: 0.04, z: 0.24 },
   tieRodOuter: { xOffset: -0.10, yOffset: -0.03, zOffset: 0.18 },
   coilArmFraction: 0.72,
-  shockTop: { y: 0.55, z: 0.48 },
+  shockTop: { y: 0.55, z: 0.38 },
+  shockBottomZ: 0.38,
   // Midpoint of the front/rear lower-arm legs at coilArmFraction:
   // lowerBallX * coilArmFraction = 0.0144 m, so the shock foot sits on the arm.
   shockXOffset: 0.0144,
@@ -188,7 +189,7 @@ export class DoubleWishboneSuspension {
     const shockBottom = {
       x: meta.x + G.shockXOffset,
       y: lowerPivot.y + (lowerBall.y - lowerPivot.y) * f,
-      z: lowerPivot.z + (lowerBall.z - lowerPivot.z) * f,
+      z: side * (G.shockBottomZ ?? (lowerPivot.z + (lowerBall.z - lowerPivot.z) * f)),
     };
     const dy = shockTop.y - shockBottom.y, dz = shockTop.z - shockBottom.z;
     const coilLength = Math.hypot(dy, dz);
@@ -205,7 +206,7 @@ export class DoubleWishboneSuspension {
       const by = restHubY + yRel + bly;
       const bz = zh + blz;
       const sy = lowerPivot.y + (by - lowerPivot.y) * f;
-      const sz = lowerPivot.z + (bz - lowerPivot.z) * f;
+      const sz = G.shockBottomZ ?? (lowerPivot.z + (bz - lowerPivot.z) * f);
       return Math.hypot(shockTop.y - sy, shockTop.z - sz);
     };
     const dLdc = (kinematicsAt(hubCompression(yHubRel, eps)) - kinematicsAt(yHubRel - eps)) / (2 * eps);
