@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=25.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=26.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -39,7 +39,9 @@ export const SUSPENSION_GEOMETRY = Object.freeze({
 // Collider envelopes shared with the diagnostics so the physical chassis,
 // bumpers and skid plate can be checked against the visible mesh.
 export const BODY_COLLIDER_LAYOUT = Object.freeze({
-  tub: { half: [2.10, 0.26, 0.90], round: 0.03, at: [-0.03, 0.0, 0] },
+  // Straight central chassis rectangle: narrower than the wheel/coilover
+  // envelopes so suspension can travel without passing through the body.
+  tub: { half: [2.10, 0.26, 0.40], round: 0, at: [-0.03, 0.0, 0] },
   parts: Object.freeze([
     { name: 'hood', half: [0.88, 0.08, 0.89], at: [1.26, 0.12, 0], round: 0.02 },
     { name: 'hoodBulge', half: [0.44, 0.0425, 0.31], at: [1.32, 0.242, 0], round: 0.015 },
@@ -231,10 +233,10 @@ export function createVehicleVisual(THREE, scene) {
   // 4.60 m Scrambler body, 3.00 m wheelbase, 1.68 m track, 0.88 m tyres.
   const bodyPanels = [
     { size: [0.14, 0.64, 1.78], at: [0.43, -0.03, 0] },
-    { size: [1.76, 0.16, 1.78], at: [1.26, 0.12, 0] },
+    { size: [1.76, 0.16, 0.80], at: [1.26, 0.12, 0] },
     { size: [0.16, 0.56, 1.78], at: [2.13, -0.02, 0] },
     { size: [0.14, 0.54, 1.78], at: [-0.66, -0.03, 0] },
-    { size: [1.42, 0.13, 1.55], at: [-1.43, -0.23, 0] },
+    { size: [1.42, 0.13, 0.80], at: [-1.43, -0.23, 0] },
     { size: [0.12, 0.68, 1.80], at: [-2.18, -0.02, 0] },
   ];
   rover.add(makeConnectedTub(THREE, bodyPanels, finish));
@@ -244,7 +246,7 @@ export function createVehicleVisual(THREE, scene) {
   // sill; the frame rails and crossmembers are raised with it.
   for (const side of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(4.10, 0.12, 0.10), finish.frame);
-    rail.position.set(-0.06, -0.405, side * 0.44); rail.castShadow = true; rover.add(rail);
+    rail.position.set(-0.06, -0.405, side * 0.32); rail.castShadow = true; rover.add(rail);
   }
   const skidFloor = new THREE.Mesh(new THREE.BoxGeometry(2.20, 0.055, 1.02), finish.frame);
   skidFloor.position.set(-0.18, -0.435, 0); skidFloor.castShadow = true; rover.add(skidFloor);
@@ -278,7 +280,7 @@ export function createVehicleVisual(THREE, scene) {
     // Enclosed inner bedside wall: the bed is a solid tub, not a see-through
     // cutout when viewed through the rear wheel opening.
     const innerBed = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.49, 0.02), finish.blue);
-    innerBed.position.set(-1.38, 0.085, side * 0.53);
+    innerBed.position.set(-1.38, 0.085, side * 0.40);
     innerBed.castShadow = true; innerBed.receiveShadow = true; rover.add(innerBed);
     // Boxy rear wheelhouse top that closes the gap between the narrowed bed
     // and the outer body. It stays above the full-bump tire envelope and
@@ -307,15 +309,15 @@ export function createVehicleVisual(THREE, scene) {
       // chassis floor at the middle of the wheel opening without blocking
       // the tire or suspension.
       const fenderPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.71, 0.05), finish.damper);
-      fenderPost.position.set(wheel.x, -0.115, side * 0.435);
+      fenderPost.position.set(wheel.x, -0.115, side * 0.32);
       fenderPost.castShadow = true; fenderPost.receiveShadow = true;
       rover.add(fenderPost);
       // Diagonal braces tying the front fender/bumper area back into the
       // chassis rails, so the front clip no longer appears to float.
       addBeam(rover, new THREE.Vector3(2.02, -0.05, side * 0.86),
-        new THREE.Vector3(1.88, -0.42, side * 0.44), 0.034, finish.frame);
+        new THREE.Vector3(1.88, -0.42, side * 0.32), 0.034, finish.frame);
       addBeam(rover, new THREE.Vector3(2.22, -0.22, side * 0.78),
-        new THREE.Vector3(1.95, -0.43, side * 0.44), 0.028, finish.frame);
+        new THREE.Vector3(1.95, -0.43, side * 0.32), 0.028, finish.frame);
       addBeam(rover, new THREE.Vector3(2.02, -0.05, side * 0.86),
         new THREE.Vector3(2.10, -0.28, side * 0.80), 0.026, finish.frame);
       // Slanted body-coloured closeout panel covering the front lower corner
@@ -582,11 +584,11 @@ export function createVehicleVisual(THREE, scene) {
     const lowerMounts = [restKin.lowerInnerFront, restKin.lowerInnerRear];
     const upperMounts = [restKin.upperInnerFront, restKin.upperInnerRear];
     for (const p of lowerMounts) {
-      addBeam(rover, new THREE.Vector3(p.x, -0.405, side * 0.44),
+      addBeam(rover, new THREE.Vector3(p.x, -0.405, side * 0.32),
         new THREE.Vector3(p.x, p.y, p.z), 0.038, finish.spring);
     }
     for (const p of upperMounts) {
-      addBeam(rover, new THREE.Vector3(p.x, -0.43, side * 0.42),
+      addBeam(rover, new THREE.Vector3(p.x, -0.43, side * 0.32),
         new THREE.Vector3(p.x, p.y, p.z), 0.032, finish.damper);
     }
     if (wheel.x > 0) {
@@ -594,11 +596,11 @@ export function createVehicleVisual(THREE, scene) {
       // with drop brackets to both lower-arm inner bushings, so the front
       // wishbones visibly hang from the chassis.
       if (side > 0) {
-        addBeam(rover, new THREE.Vector3(wheel.x - 0.02, -0.535, -0.55),
-          new THREE.Vector3(wheel.x - 0.02, -0.535, 0.55), 0.045, finish.damper);
+        addBeam(rover, new THREE.Vector3(wheel.x - 0.02, -0.535, -0.40),
+          new THREE.Vector3(wheel.x - 0.02, -0.535, 0.40), 0.045, finish.damper);
       }
       for (const p of lowerMounts) {
-        addBeam(rover, new THREE.Vector3(p.x, -0.535, side * 0.46),
+        addBeam(rover, new THREE.Vector3(p.x, -0.535, side * 0.32),
           new THREE.Vector3(p.x, p.y, p.z), 0.032, finish.spring);
       }
     }
@@ -612,7 +614,7 @@ export function createVehicleVisual(THREE, scene) {
       new THREE.Vector3(restKin.shockTop.x, restKin.shockTop.y, restKin.shockTop.z),
       0.034, finish.frame);
     addBeam(rover,
-      new THREE.Vector3(wheel.x + G.shockXOffset, -0.43, side * 0.45),
+      new THREE.Vector3(wheel.x + G.shockXOffset, -0.43, side * 0.32),
       new THREE.Vector3(restKin.shockTop.x, restKin.shockTop.y, restKin.shockTop.z),
       0.026, finish.frame);
     rover.userData.suspension.push({
@@ -824,18 +826,18 @@ export function createApolloVehicleVisual(THREE, scene) {
 
   // Open tubular chassis with a low equipment deck.
   for (const side of [-1, 1]) {
-    tube(V(-2.02, 0.03, side * 0.52), V(2.02, 0.03, side * 0.52), 0.047);
+    tube(V(-2.02, 0.03, side * 0.32), V(2.02, 0.03, side * 0.32), 0.047);
     tube(V(-1.55, 0.11, side * 0.24), V(1.55, 0.11, side * 0.24), 0.032);
   }
   for (const x of [-1.82, -0.9, 0, 0.9, 1.82]) {
-    tube(V(x, 0.03, -0.52), V(x, 0.03, 0.52), 0.030);
+    tube(V(x, 0.03, -0.32), V(x, 0.03, 0.32), 0.030);
   }
-  tube(V(2.02, 0.03, -0.52), V(2.02, 0.03, 0.52), 0.034);
-  tube(V(-2.02, 0.03, -0.52), V(-2.02, 0.03, 0.52), 0.034);
+  tube(V(2.02, 0.03, -0.32), V(2.02, 0.03, 0.32), 0.034);
+  tube(V(-2.02, 0.03, -0.32), V(-2.02, 0.03, 0.32), 0.034);
   // Inner lower rails and diagonal ties to the main frame.
   for (const x of [-1.5, 0, 1.5]) {
-    tube(V(x, 0.03, -0.52), V(x, 0.11, -0.24), 0.022);
-    tube(V(x, 0.03, 0.52), V(x, 0.11, 0.24), 0.022);
+    tube(V(x, 0.03, -0.32), V(x, 0.11, -0.24), 0.022);
+    tube(V(x, 0.03, 0.32), V(x, 0.11, 0.24), 0.022);
     tube(V(x, 0.11, -0.24), V(x, 0.11, 0.24), 0.022);
   }
   // Body-specific tubular towers and crossmembers for the shared double
@@ -864,7 +866,7 @@ export function createApolloVehicleVisual(THREE, scene) {
     for (const p of [rest.lowerInnerFront, rest.lowerInnerRear]) {
       supportTube(
         V(p.x, p.y, p.z),
-        V(p.x, 0.03 - APOLLO_BODY_DROP, side * 0.52), 0.026, apolloMetal,
+        V(p.x, 0.03 - APOLLO_BODY_DROP, side * 0.32), 0.026, apolloMetal,
       );
     }
     for (const p of [
@@ -882,7 +884,7 @@ export function createApolloVehicleVisual(THREE, scene) {
     );
     coilMount.position.set(rest.shockTop.x, rest.shockTop.y, rest.shockTop.z);
     coilMount.castShadow = true; rover.add(coilMount);
-    supportTube(V(rest.shockTop.x, 0.03 - APOLLO_BODY_DROP, side * 0.52),
+    supportTube(V(rest.shockTop.x, 0.03 - APOLLO_BODY_DROP, side * 0.32),
       V(rest.shockTop.x, rest.shockTop.y, side * 0.48), 0.024);
   }
   const deck = new THREE.Mesh(
@@ -1326,10 +1328,13 @@ export function createVehiclePhysics({ RAPIER, world, startY = 0.915 }) {
   // is the body sill/floor, not a hidden box hanging below the skid plate.
   const { tub, parts: bodyParts } = BODY_COLLIDER_LAYOUT;
   const tubHalf = tub.half, tubRound = tub.round;
-  const chassisCollider = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(
+  const tubShape = tubRound > 0
+    ? RAPIER.ColliderDesc.roundCuboid(
       tubHalf[0] - tubRound, tubHalf[1] - tubRound, tubHalf[2] - tubRound, tubRound,
     )
+    : RAPIER.ColliderDesc.cuboid(...tubHalf);
+  const chassisCollider = world.createCollider(
+    tubShape
       .setTranslation(...tub.at)
       .setDensity(1)
       .setFriction(0.12).setRestitution(0)
