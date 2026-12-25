@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=29.1';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=29.2';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -866,12 +866,15 @@ export function createApolloVehicleVisual(THREE, scene) {
     const side = Math.sign(wheel.z);
     const rest = suspensionKinematics(wheel, VEHICLE_CONFIG.restLength);
     const upperY = rest.upperInnerFront.y;
-    supportTube(V(wheel.x - 0.17, upperY, side * 0.20),
-      V(wheel.x + 0.17, upperY, side * 0.20), 0.025);
-    for (const x of [wheel.x - 0.16, wheel.x + 0.16]) {
+    // The wishbone inner-pivot spread is wider than the old 0.16 m hanger
+    // positions. Use the solved pivot locations directly so the two top
+    // hangers meet the upper arm instead of hanging loose between the arms.
+    supportTube(V(rest.upperInnerRear.x, upperY, side * 0.20),
+      V(rest.upperInnerFront.x, upperY, side * 0.20), 0.025);
+    for (const pivot of [rest.upperInnerFront, rest.upperInnerRear]) {
       supportTube(
-        V(x, 0.11 - APOLLO_BODY_DROP, side * 0.24),
-        V(x, upperY, side * 0.20), 0.022,
+        V(pivot.x, 0.11 - APOLLO_BODY_DROP, side * 0.24),
+        V(pivot.x, pivot.y, pivot.z), 0.022,
       );
     }
     for (const p of [
@@ -890,7 +893,7 @@ export function createApolloVehicleVisual(THREE, scene) {
     coilMount.position.set(rest.shockTop.x, rest.shockTop.y, rest.shockTop.z);
     coilMount.castShadow = true; rover.add(coilMount);
     supportTube(V(rest.shockTop.x, 0.03 - APOLLO_BODY_DROP, side * 0.32),
-      V(rest.shockTop.x, rest.shockTop.y, side * 0.48), 0.024);
+      V(rest.shockTop.x, rest.shockTop.y, rest.shockTop.z), 0.024);
   }
   const deck = new THREE.Mesh(
     new THREE.BoxGeometry(2.68, 0.045, 0.84), apolloDark,
