@@ -5,7 +5,6 @@ import {
   createVehiclePhysics, stepVehiclePhysics, vehicleSpawnHeight,
   applyVehicleProfile, VEHICLE_CONFIG, REGOLITH,
 } from '../js/vehicle.js';
-import { LunarRegolithSystem } from '../js/regolith.js';
 
 const dt = 1 / 240;
 await RAPIER.init();
@@ -84,42 +83,7 @@ const resistanceTraceChecks = {
   liveSlipMeasured: trace && Math.abs(trace.slipRatio) > 1e-5,
 };
 
-// Repeated-pass / deposit cap audit for the visual regolith layer. This is
-// deterministic and does not require a renderer or WebGL context.
-const scene = new THREE.Scene();
-const fakeWorld = {
-  chunkSize: 24, resolution: 40, heightAt: () => 0,
-  sharedMaterial: new THREE.MeshStandardMaterial(),
-};
-const regolith = new LunarRegolithSystem({
-  THREE, world: fakeWorld, scene, heightmap: () => 0,
-});
-regolith.nominalWheelLoad = 300;
-const wheelSample = {
-  index: 0,
-  position: { x: 0, y: 0, z: 0 },
-  normal: { x: 0, y: 1, z: 0 },
-  forward: { x: 1, y: 0, z: 0 },
-  side: { x: 0, y: 0, z: 1 },
-  load: 300, slipRatio: 0.4, tireWidth: 0.23, wheelRadius: 0.405,
-  angularVelocity: 10,
-};
-regolith._deformUnderWheel(wheelSample);
-regolith._deformUnderWheel(wheelSample);
-const state = regolith.getState(0, 0);
-let maxCompaction = 0;
-for (const v of state.deform) if (v > maxCompaction) maxCompaction = v;
-for (let i = 0; i < 30; i++) regolith._addDeposit(1, 1, 0.10);
-let maxDeposit = 0;
-for (const v of state.deposit) if (v > maxDeposit) maxDeposit = v;
-const regolithChecks = {
-  repeatedPassPermanent: maxCompaction >= 0.0049 && maxCompaction <= 0.0201,
-  depositCapEnforced: maxDeposit <= 0.3000001,
-  depositRecorded: maxDeposit > 0.25,
-  dirtyChunkExposed: regolith.getDirtyTerrainChunks().length > 0,
-};
-
-const checks = { ...patchChecks, ...resistanceTraceChecks, ...regolithChecks };
+const checks = { ...patchChecks, ...resistanceTraceChecks };
 const pass = Object.values(checks).every(Boolean);
 console.log(JSON.stringify({
   pass, checks,
@@ -139,10 +103,5 @@ console.log(JSON.stringify({
     bulldozingN: +trace.bulldozingResistance.toFixed(2),
     slipRatio: +trace.slipRatio.toFixed(4),
   } : null,
-  repeatedPassRegolith: {
-    maxCompactionM: +maxCompaction.toFixed(5),
-    maxDeposit: +maxDeposit.toFixed(4),
-    dirtyChunks: regolith.getDirtyTerrainChunks().length,
-  },
 }, null, 2));
 process.exit(pass ? 0 : 1);

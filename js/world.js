@@ -1,3 +1,5 @@
+import { TerrainGenerator } from './terrainGenerator.js?v=18.0';
+
 // Rapier interaction groups (membership high 16 bits, filter low 16 bits).
 // Terrain uses membership 0x0001; embedded rocks use 0x0002 so the vehicle's
 // sealed mass tub can ignore them (the tire rays still contact them). Loose
@@ -34,64 +36,6 @@ function rockBaseRadius(seed, cx, cz, i, huge) {
 
 function smooth(t) { return t * t * (3 - 2 * t); }
 function smoothRange(value, low, high) { return smooth(Math.max(0, Math.min(1, (value - low) / (high - low)))); }
-function valueNoise(seed, x, z, scale, salt) {
-  const gx = x / scale, gz = z / scale;
-  const ix = Math.floor(gx), iz = Math.floor(gz);
-  const u = smooth(gx - ix), v = smooth(gz - iz);
-  const a = randAt(seed, ix + salt * 71, iz + salt * 113) * 2 - 1;
-  const b = randAt(seed, ix + 1 + salt * 71, iz + salt * 113) * 2 - 1;
-  const c = randAt(seed, ix + salt * 71, iz + 1 + salt * 113) * 2 - 1;
-  const d = randAt(seed, ix + 1 + salt * 71, iz + 1 + salt * 113) * 2 - 1;
-  return (a * (1-u) + b*u) * (1-v) + (c * (1-u) + d*u) * v;
-}
-
-function craterHeight(seed, x, z) {
-  const spacing = 38;
-  const cx = Math.floor(x / spacing), cz = Math.floor(z / spacing);
-  let result = 0;
-  for (let iz = cz - 1; iz <= cz + 1; iz++) for (let ix = cx - 1; ix <= cx + 1; ix++) {
-    const r0 = randAt(seed, ix + 9301, iz + 7001);
-    if (r0 < 0.16) continue;
-    const px = (ix + 0.10 + randAt(seed, ix + 1301, iz + 3801) * 0.80) * spacing;
-    const pz = (iz + 0.10 + randAt(seed, ix + 2301, iz + 4801) * 0.80) * spacing;
-    const radius = 5.5 + randAt(seed, ix + 3301, iz + 5801) * 7.0;
-    const depth = 0.45 + radius * (0.055 + randAt(seed, ix + 4301, iz + 6801) * 0.030);
-    const u = Math.hypot(x - px, z - pz) / radius;
-    if (u > 1.75) continue;
-    const bowl = u < 1 ? -depth * Math.pow(Math.max(0, 1 - u * u), 1.5) : 0;
-    const rimHeight = 0.14 + radius * 0.015;
-    const rim = rimHeight * Math.exp(-((u - 1.035) ** 2) / 0.090);
-    const outer = u < 1.28 ? 0 : 0.020 * Math.exp(-((u - 1.48) ** 2) / 0.14);
-    result += bowl + rim + outer;
-  }
-  return result;
-}
-
-function largeBasinHeight(seed, x, z) {
-  // Sparse deterministic basin field at a broad spacing. Every chunk evaluates
-  // this identical global function, including craters that cross chunk edges.
-  const spacing = 205;
-  const cx = Math.floor(x / spacing), cz = Math.floor(z / spacing);
-  let height = 0;
-  for (let iz = cz - 1; iz <= cz + 1; iz++) for (let ix = cx - 1; ix <= cx + 1; ix++) {
-    if (randAt(seed, ix + 49103, iz + 28031) > 0.23) continue;
-    const px = (ix + 0.10 + randAt(seed, ix + 45101, iz + 43801) * 0.80) * spacing;
-    const pz = (iz + 0.10 + randAt(seed, ix + 45401, iz + 43901) * 0.80) * spacing;
-    const radius = 15 + randAt(seed, ix + 45501, iz + 44001) * 25;
-    const depth = Math.min(6 + randAt(seed, ix + 45601, iz + 44101) * 9, radius * 0.40);
-    const u = Math.hypot(x - px, z - pz) / radius;
-    if (u > 1.65) continue;
-    const bowl = -depth * (1 - smoothRange(u, 0.30, 1.0));
-    const rimHeight = Math.min(2.0, 0.18 + depth * 0.09);
-    const rim = rimHeight * Math.exp(-((u - 1.025) ** 2) / 0.035);
-    const ejecta = depth * 0.075 * Math.exp(-((u - 1.19) ** 2) / 0.040);
-    const terrace = radius > 28 ? 0.42 * Math.exp(-((u - 0.67) ** 2) / 0.0035) : 0;
-    const centralPeak = radius > 29 ? Math.min(2.4, depth * 0.18) * Math.exp(-((u / 0.14) ** 2)) : 0;
-    height += bowl + rim + ejecta + terrace + centralPeak;
-  }
-  return height;
-}
-
 // Fixed suspension test course near the spawn point. It is defined in world
 // coordinates and blended onto a flattened pad, so every terrain seed gets
 // the same accessible platform and ramp.
@@ -145,65 +89,15 @@ function trackReliefAt(x, z) {
   return h * zWidth;
 }
 
-// Material-only crater mask. This mirrors the seeded crater layout used by
-// craterHeight, but deliberately does not feed back into terrain elevation or
-// the Rapier mesh. Global coordinates keep color continuous at chunk seams.
-function craterAlbedo(seed, x, z) {
-  const spacing = 38;
-  const cx = Math.floor(x / spacing), cz = Math.floor(z / spacing);
-  let rim = 0, floor = 0, ejecta = 0;
-  for (let iz = cz - 1; iz <= cz + 1; iz++) for (let ix = cx - 1; ix <= cx + 1; ix++) {
-    if (randAt(seed, ix + 9301, iz + 7001) < 0.16) continue;
-    const px = (ix + 0.10 + randAt(seed, ix + 1301, iz + 3801) * 0.80) * spacing;
-    const pz = (iz + 0.10 + randAt(seed, ix + 2301, iz + 4801) * 0.80) * spacing;
-    const radius = 5.5 + randAt(seed, ix + 3301, iz + 5801) * 7.0;
-    const u = Math.hypot(x - px, z - pz) / radius;
-    floor = Math.max(floor, 1 - smoothRange(u, 0.52, 0.95));
-    rim = Math.max(rim, Math.exp(-((u - 1.04) ** 2) / 0.018));
-    ejecta = Math.max(ejecta, Math.exp(-((u - 1.30) ** 2) / 0.12));
-  }
-  const basinSpacing = 205;
-  const bx = Math.floor(x / basinSpacing), bz = Math.floor(z / basinSpacing);
-  for (let iz = bz - 1; iz <= bz + 1; iz++) for (let ix = bx - 1; ix <= bx + 1; ix++) {
-    if (randAt(seed, ix + 49103, iz + 28031) > 0.23) continue;
-    const px = (ix + 0.10 + randAt(seed, ix + 45101, iz + 43801) * 0.80) * basinSpacing;
-    const pz = (iz + 0.10 + randAt(seed, ix + 45401, iz + 43901) * 0.80) * basinSpacing;
-    const radius = 15 + randAt(seed, ix + 45501, iz + 44001) * 25;
-    const u = Math.hypot(x - px, z - pz) / radius;
-    floor = Math.max(floor, 0.9 * (1 - smoothRange(u, 0.35, 0.98)));
-    rim = Math.max(rim, 1.15 * Math.exp(-((u - 1.025) ** 2) / 0.008));
-    ejecta = Math.max(ejecta, 0.75 * Math.exp(-((u - 1.20) ** 2) / 0.050));
-  }
-  return { rim, floor, ejecta };
-}
-
-function terrainAlbedo(seed, x, z, height) {
-  const province = valueNoise(seed, x, z, 420, 23) * 0.72
-    + valueNoise(seed, x, z, 220, 27) * 0.28;
-  const highland = smoothRange(province, 0.20, 0.44);
-  const patch = valueNoise(seed, x, z, 92, 67) * 0.030
-    + valueNoise(seed, x, z, 31, 71) * 0.012;
-  const broad = valueNoise(seed, x, z, 205, 73) * 0.020;
-  const craters = craterAlbedo(seed, x, z);
-  // Linear vertex colors: slate/taupe mare basalts, lighter highlands,
-  // highlighted ejecta/rims and subdued crater floors.
-  let shade = 0.175 + highland * 0.115 + patch + broad;
-  shade += craters.rim * 0.055 + craters.ejecta * 0.018;
-  shade -= craters.floor * 0.050;
-  shade += Math.max(-0.012, Math.min(0.025, height * 0.00065));
-  shade = Math.max(0.095, Math.min(0.37, shade));
-  const taupe = valueNoise(seed, x, z, 57, 79) * 0.012;
-  return [shade + taupe, shade + taupe * 0.55, shade + 0.004 - taupe * 0.35];
-}
-
 export class FlatLunarWorld {
-  constructor({ THREE, RAPIER, scene }) {
+  constructor({ THREE, RAPIER, scene, testTrack = false }) {
     this.THREE = THREE; this.RAPIER = RAPIER; this.scene = scene;
+    this.testTrack = testTrack;
+    this.terrainGenerator = null;
     this.seed = 1; this.chunks = new Map(); this.center = null;
     this.chunkSize = 24; this.resolution = 40; this.radius = 2;
     this.sharedMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0, vertexColors: true });
     this.rockMaterial = new THREE.MeshStandardMaterial({ color: 0x777d81, roughness: 0.96, flatShading: true });
-    this.regolith = null;
     this.rockHullPoints = null;
     this.cavityItems = null;
     this.cavityCacheSeed = null;
@@ -225,29 +119,7 @@ export class FlatLunarWorld {
   }
 
   baseHeightAt(x, z) {
-    const seed = this.seed;
-    // A broad regional mask separates flatter mare basins from rougher
-    // highland terrain. Every term is global-coordinate noise, so adjacent
-    // streamed chunks evaluate exactly the same elevation at shared edges.
-    const province = valueNoise(seed, x, z, 420, 23) * 0.72
-      + valueNoise(seed, x, z, 220, 27) * 0.28;
-    const highland = smoothRange(province, 0.20, 0.44);
-
-    // Ridged noise builds long mountain chains. The softened absolute value
-    // avoids a crease at the ridge center; broad and medium octaves make
-    // valleys, shoulders and rolling plateaus between the main ridges.
-    const ridgeNoise = valueNoise(seed, x, z, 285, 31);
-    const ridge = 1 - Math.sqrt(ridgeNoise * ridgeNoise + 0.018);
-    const mountain = 22 * smoothRange(ridge, 0.30, 0.82);
-    const highlandRelief = 3.0 + mountain
-      + 5.0 * valueNoise(seed, x, z, 235, 33)
-      + 2.0 * valueNoise(seed, x, z, 96, 35)
-      + 0.50 * valueNoise(seed, x, z, 42, 37);
-    const mareRelief = 1.25 * valueNoise(seed, x, z, 118, 39)
-      + 0.38 * valueNoise(seed, x, z, 42, 41);
-
-    return highland * highlandRelief + (1 - highland) * mareRelief
-      + craterHeight(seed, x, z) + largeBasinHeight(seed, x, z);
+    return this.terrainGenerator ? this.terrainGenerator.heightAt(x, z) : 0;
   }
 
   heightAt(x, z) {
@@ -279,7 +151,8 @@ export class FlatLunarWorld {
 
   createSurface(seed, physicsWorld) {
     this.clear(physicsWorld); this.seed = seed >>> 0; this.center = null;
-    this.trackBaseY = this.baseHeightAt(0, 0);
+    this.terrainGenerator = new TerrainGenerator({ seed: this.seed });
+    this.trackBaseY = this.testTrack ? this.terrainGenerator.heightAt(0, 0) : undefined;
     this.updateAround(0, 0, physicsWorld);
     return { chunks: this.chunks.size };
   }
@@ -483,7 +356,6 @@ export class FlatLunarWorld {
   }
 
   disposeChunk(chunk, physicsWorld) {
-    this.regolith?.detachChunk(chunk);
     this.scene.remove(chunk.group);
     chunk.group.traverse(o => {
       if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
@@ -518,7 +390,7 @@ export class FlatLunarWorld {
       const dz = (this.heightAt(originX + x, originZ + z + delta) - this.heightAt(originX + x, originZ + z - delta)) / (2 * delta);
       const normal = new THREE.Vector3(-dx, 1, -dz).normalize();
       normals.push(normal.x, normal.y, normal.z);
-      colors.push(...terrainAlbedo(this.seed, originX + x, originZ + z, h));
+      colors.push(...this.terrainGenerator.colorAt(originX + x, originZ + z, h));
     }
     for (let iz = 0; iz < n; iz++) for (let ix = 0; ix < n; ix++) {
       const a = iz * (n + 1) + ix, b = a + 1, c = a + n + 1, d = c + 1;
@@ -547,7 +419,6 @@ export class FlatLunarWorld {
       group, body, looseRocks, cavityRocks, cx, cz, mesh, geometry,
       originX, originZ,
     };
-    this.regolith?.attachChunk(chunk);
     return chunk;
   }
 

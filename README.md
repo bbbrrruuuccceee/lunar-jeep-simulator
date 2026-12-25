@@ -1,6 +1,6 @@
 # Lunar Jeep · Scrambler SRT / Apollo LRV
 
-**V17.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, streaming procedural terrain and a distance-culled five-layer pile of 445 individually simulated stones.
+**V18.0** — a browser-based lunar rover physics simulator built with Three.js and Rapier. It has two independent physical rovers: the 2000 kg / 5 kW Scrambler SRT and the 725 kg / 760 W Apollo LRV, both under lunar gravity (1.625 m/s²), with a true double-wishbone suspension, a live contact-patch traction model, a static procedural mare terrain, analytical dust-puff clouds and a distance-culled five-layer pile of 445 individually simulated stones.
 
 **Live test run:** [bruce2.com/lunar_rover.html](https://bruce2.com/lunar_rover.html)
 
@@ -26,7 +26,7 @@ Want clean screenshots? Open `index.html?photo` to enable the scripted still-cam
 - **V** — switch between the Scrambler SRT and the Apollo LRV
 - **Drag** — orbit the Chase camera; in FPV, drag to look around
 - **Record / Replay** — capture and replay a driving segment; Backspace exits replay
-- Seed buttons — regenerate the infinite terrain; the 148 m test track is identical for every seed
+- Seed buttons — regenerate the world-space mare terrain; diagnostics can opt into the fixed 148 m test track
 
 ## Vehicles
 
@@ -82,18 +82,29 @@ There is no global friction coefficient, `mu*N` limit or Simulation/Realistic gr
 
 Changing load transfer, dropping onto a slope, landing after a jump or crossing rough terrain therefore changes the contact patch and both traction limits continuously. Both rovers use this same model, but each has its own independent suspension state.
 
-Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip coefficient remains, that each wheel has a live contact patch, that longitudinal and lateral limits are computed from it, and that contact area grows with normal load. `node diagnostics/soil_terramechanics_test.mjs` checks the calibrated compaction and bulldozing terms, shear-displacement mobilization, net-force accounting, no static creep, and repeated-pass/deposit persistence in the visual regolith layer.
+Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip coefficient remains, that each wheel has a live contact patch, that longitudinal and lateral limits are computed from it, and that contact area grows with normal load. `node diagnostics/soil_terramechanics_test.mjs` checks the calibrated compaction and bulldozing terms, shear-displacement mobilization, net-force accounting and no static creep.
 
-## Regolith
+## Terrain generation
 
-`js/regolith.js` owns the dust and track layer. It takes the terrain heightmap accessor plus the current wheel contact samples and exposes `update(dt)`, `getDirtyTerrainChunks()`, `heightAt(x,z)` and `depositAt(x,z)`.
+`js/terrainGenerator.js` is a deterministic world-space height/albedo generator. It is strictly static: no runtime system writes vertices, normals, textures or colliders. The V16 track/deposit shader deformation was removed with the old grain system.
 
-- **Ballistic grains:** up to 4000 point-buffer grains are recycled oldest-first. Each has no drag; `vy -= 1.62 * dt` every update. A grain that reaches the terrain lodges and deposits instead of bouncing.
-- **Ejection:** the class takes the wheel contact point, normal, forward/side basis, wheel angular velocity, slip ratio, wheel load, tire width and radius. Ejection speed is the wheel-surface speed multiplied by slip and a cohesion-drag coefficient, with a load/slip probability per wheel. The plume is a wide 30–60° fan biased opposite wheel rotation; 82% of grains form the long fan and 18% form the shorter trailing lobe.
-- **Deposition:** landing grains write into a separate half-resolution `HalfFloat` texture per terrain chunk. The terrain fragment shader samples it and brightens diffuse albedo, capped at 0.30 added brightness per cell.
-- **Wheel tracks:** every contacting wheel writes 0.5–2 cm of plastic height reduction to its nearest terrain vertices, proportional to load and slip. A 30%-depth berm is written one wheel-width to each side. A full-resolution per-chunk displacement texture feeds the terrain vertex shader, and the CPU normals are rebuilt for dirty chunks. Deformations are kept per chunk for the session.
-- **Electrostatic levitation:** 4% of launched grains (capped at 4.5% of the pool) enter a slow 1–3 cm, 4–8 s sine hover after landing and drift only a few centimetres.
-- **Performance:** active grain count and camera distance reduce the spawn rate through LOD; terrain deformation only touches nearby vertices and only dirty chunks upload their textures. `getDirtyTerrainChunks()` exposes the changed chunks.
+- **Base:** an infinite flat mare plane at datum zero; no rolling hills or highland provinces.
+- **Wrinkle ridges:** two long, low, sinuous ridge systems built from anisotropic value noise stretched along a seeded random axis, thresholded for crests, with different inner/outer width for asymmetry.
+- **Craters:** a power-law radius distribution (`r_min = 0.16 m`, `r_max = 7.5 m`, density exponent 1.45), many small and few large. Each crater has a flat floor, steep inner wall, a raised rim extending 0.2 R outward and a thin radial ejecta blanket. Overlapping craters sum, so later rims and floors superimpose naturally.
+- **Micro-roughness:** five fractal octaves from metres down to centimetres (`~6.4 m → 9.4 cm` wavelengths).
+- **Seams:** all functions use world coordinates and deterministic integer hashes, so adjacent 24 m chunks evaluate identical shared-edge heights.
+- **Runtime world:** the app uses the generator directly (`testTrack: false`). The fixed 148 m course remains an opt-in diagnostic mode of `FlatLunarWorld`; it is static terrain, not a runtime deformation layer.
+
+## Dust clouds
+
+`js/dustCloud.js` replaces the per-grain regolith system. It has no grain particles, grain instancing, deposition buffer or wheel-track deformation. A hard cap of 100 pooled puff objects is rendered as five overlapping soft billboards per puff.
+
+- **Emission:** each contacting wheel produces puffs while it slips. Initial speed is exactly `|slip ratio| × |wheel angular speed × radius| × coupling coefficient`; emission rate scales with slip and normal load.
+- **Direction:** opposite the wheel's spin sign, with a 40° spread around an upward-lofted ejection axis. Five fixed sub-sprite offsets give each puff volume without particle simulation.
+- **Trajectory:** the puff centre integrates its velocity with pure lunar gravity (`vy -= 1.62 dt`); zero drag is applied.
+- **Expansion and opacity:** radius grows with `sqrt(age)`; opacity follows `initialOpacity × (initialRadius / radius)³`.
+- **Lifetime:** a puff dies when opacity falls below 0.004 or its centre reaches the static terrain heightmap.
+- **Rendering:** soft alpha blending, warm-grey colour, no bloom or glow. The puff’s five sprites share one pooled Points buffer and one shader.
 
 ## Suspension
 
@@ -121,9 +132,9 @@ Validation: `node diagnostics/contact_grip_test.mjs` checks that no global grip 
 - The narrower track keeps the original arm lengths and kinematics by moving the inner suspension pivots, tie-rod inner mounts and coilover tops inboard.
 - The page and README descriptions now use the current dust-grey/taupe paint name instead of the historical blue name.
 
-## The fixed 148 m test track
+## The optional 148 m diagnostic test track
 
-The test track is part of the terrain height function and the Rapier collision mesh, so it is physical terrain rather than a decorative ramp. It starts at the flat spawn pad and runs along +X. It is identical for every terrain seed.
+This fixed course is still available to diagnostics through `FlatLunarWorld({ testTrack: true })`; it is part of the terrain height function and Rapier collision mesh, not a decorative ramp. The V18.0 runtime app disables it and uses the mare generator. It is identical for every terrain seed.
 
 ![Test track elevation profile](media/test-track-profile.png)
 
@@ -184,7 +195,7 @@ Validation: `node diagnostics/rock_pile_cull_test.mjs` checks the 445 loaded bod
 - Apollo motor RPM/gear ratio, wheel data, mass and battery are published; its base-speed fraction and drivetrain/motor efficiencies are estimates.
 - Apollo motion resistance uses the measured LRV track sinkage as an effective flexible-wheel calibration; the traction contact patch itself is still a rigid-wheel Bekker patch.
 - The physical double-torsion-bar layout is represented by its equivalent wheel rate; unsprung vertical wheel mass is not yet modeled. Wheel rotational inertia, loss of contact, true suspension linkage geometry, damping, travel limits and progressive bump stops are modeled.
-- Rutting/deposits persist in the V16 regolith visual layer; the vehicle force model is memoryless with respect to previous passes.
+- At V18.0 the terrain is strictly static and the dust clouds are visual only. There is no wheel-rut heightmap, deposition layer or repeated-pass physics memory.
 
 ## Diagnostics
 
@@ -217,6 +228,14 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 
 ## Version history (newest first)
 
+### V18.0 analytical dust clouds and static mare terrain
+
+- Deleted the 4,000-grain `js/regolith.js` system: no grain buffers, grain instancing, grain update loop, deposition textures, levitation or wheel-rut deformation.
+- Added the pooled `DustCloudSystem`: 100 puffs maximum, five overlapping billboards per puff, slip/surface-speed initial velocity, opposite-spin 40° cone, `sqrt(age)` expansion, `1/radius³` opacity, lunar-ballistic trajectory, terrain-impact death and an object pool.
+- Added `TerrainGenerator`: flat mare datum, two stretched-noise wrinkle-ridge systems, a power-law crater field with flat floors/steep walls/raised rims/ejecta and five octaves of micro-roughness. All features are world-space and purely static.
+- Removed all runtime terrain deformation/deposition from the world and main loop. The fixed 148 m diagnostic track remains opt-in for tests and is static.
+- `terrain_audit.mjs` now audits the new generator; all 21 diagnostics pass.
+
 ### V17.0 motor, soil and battery physics
 
 - Replaced the unlimited P/ω low-speed motor with finite low-speed torque, constant power above base speed, a motor-RPM limit, drivetrain/motor/controller efficiency, and an implicit steering integrator that makes 120/240/480 Hz runs converge.
@@ -224,7 +243,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
 - Calibrated the Bekker pressure–sinkage model with kc, added shear-displacement-derived traction buildup, compaction and LRV-calibrated bulldozing resistances, and removed the old generic rolling-resistance torque so soil resistance is not double counted.
 - Added diagnostics for motor/energy/uphill/braking/4WS independence, soil terramechanics/repeated passes, and timestep convergence.
 - Measured before/after: Scrambler 0–30 km/h 15.83 s → 17.58 s; max wheel power 5110 W → 4508 W; 30% slope 2.70 m/11.2 km/h → 1.95 m/9.6 km/h; average rear slip 0.048 → 0.010. Apollo flat 8 s 12.61 → 11.81 km/h; 30% slope 3.34 m/6.85 km/h → 1.92 m/5.38 km/h. The 120/240/480 Hz Apollo runs reach 6.012 / 6.010 / 6.009 km/h after 3 s.
-- Remaining approximations: unsprung vertical wheel mass, exact Apollo wheelbase/track geometry, physical torsion-bar layout and full wire-mesh contact compliance. Permanent rutting/disturbance is recorded by the V16 regolith visual layer; the vehicle contact patch remains on the analytic terrain.
+- Remaining approximations: unsprung vertical wheel mass, exact Apollo wheelbase/track geometry, physical torsion-bar layout and full wire-mesh contact compliance. At V17.0 rutting/disturbance was recorded by the V16 regolith visual layer; V18.0 removes that layer and makes the terrain strictly static.
 
 ### V16.0 physically based lunar regolith
 - Removed the old precomputed dust sprite trail.
@@ -705,7 +724,7 @@ Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the f
   DoubleWishboneSuspension solves independent upper/lower A-arm links, upright rotation, camber gain, track scrub, instant center and roll-center height every step; MacPhersonSuspension uses a single lower arm and a knuckle-fixed telescoping strut aimed at the tower mount; LeafSpringAxleSuspension uses a solid axle with progressive leaf rate, inter-leaf friction hysteresis, asymmetric damping and axle wrap. The Jeep selects the calculated double-wishbone model.
 - Coilover compression is measured from the real chassis shock-tower to lower-arm mount distance; the spring force is projected along the shock axis with the solved motion ratio. Anti-roll bars couple the lower-arm travel on each axle through real hardpoint forces.
 - Firm lifted setup: 0.56 m rest length, 0.24 m travel, 72,000 N/m wheel rate, 0.78 damping ratio, 180,000 N/m progressive bump stop, stiffer bump/rebound damping, and 18k/14k N/m anti-roll bars. Skid-floor ground clearance is about 0.54 m.
-- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V17.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
+- At V9.0 the track was widened to 1.88 m (wheels at +/-0.94 m); tire outer faces sat about 0.15 m outside the body side panels, and flares were slim 0.03 m angular shells. The current V18.0 stance returns to 1.68 m and removes the remaining flare/liner arcs (see Body and stance).
 - Physics now runs at 240 Hz in the browser, uses 13 contact rays per tire, speed-sensitive steering lock (`1/(1+(v/2.6)^2)`), relaxed slip-angle lateral force, a 35/65 front/rear drive split, speed-tapered torque and a 60 rad/s wheel speed cap. The old 42 rad/s cap limited road speed to about 66 km/h; raising it removes wheel drag near 70-80 km/h.
 - Validation: `node diagnostics/suspension_types_test.mjs` checks double-wishbone camber gain/motion ratio/track scrub, MacPherson vs wishbone differences, leaf-spring hysteresis and wrap, ride height, stance, compact flares and visible suspension parts. `node diagnostics/high_speed_grip_test.mjs` checks 30-80 km/h cornering and stone crossings at 240 Hz. `node diagnostics/suspension_arb_test.mjs` and `wheel_clearance_test.mjs` check zero fender/tire clipping across full travel and steering lock.
 

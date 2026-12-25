@@ -12,7 +12,7 @@ world.numInternalPgsIterations = 2;
 world.maxCcdSubsteps = 4;
 world.integrationParameters.normalizedAllowedLinearError = 0.002;
 const scene = new THREE.Scene();
-const terrain = new FlatLunarWorld({ THREE, RAPIER, scene });
+const terrain = new FlatLunarWorld({ THREE, RAPIER, scene, testTrack: true });
 terrain.setRockModel(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial());
 terrain.createSurface(hashString('stone-drive-test'), world);
 terrain.updateAround(112, 0, world);
