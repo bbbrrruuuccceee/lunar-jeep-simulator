@@ -1,4 +1,4 @@
-import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=20.0';
+import { createSuspensionModel, DOUBLE_WISHBONE_GEOMETRY } from './suspension.js?v=21.0';
 
 export const WHEEL_LAYOUT = Object.freeze([
   { x: 1.50, z: 0.84, index: 0 },
@@ -57,6 +57,39 @@ export const BODY_COLLIDER_LAYOUT = Object.freeze({
 
 function material(THREE, color, roughness = 1, metalness = 0) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
+}
+
+// Materials used by fenders and the lower chassis get a shared accumulation
+// uniform. The dust system reads `material.userData.dirt` to raise the target;
+// this shader side smoothly darkens the surface with a fine local mottling.
+function makeDirtMaterial(THREE, material) {
+  const state = { level: 0, target: 0, uniform: { value: 0 } };
+  material.userData.dirt = state;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDirtLevel = state.uniform;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 vDirtPosition;',
+    ).replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvDirtPosition = position;',
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      '#include <common>\nuniform float uDirtLevel;\nvarying vec3 vDirtPosition;',
+    ).replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       float dirtPattern = 0.72 + 0.28 * sin(
+         vDirtPosition.x * 39.0 + vDirtPosition.z * 31.0 + vDirtPosition.y * 23.0
+       );
+       float dirtAmount = clamp(uDirtLevel * dirtPattern, 0.0, 1.0);
+       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.155, 0.12), dirtAmount * 0.82);`,
+    );
+  };
+  material.customProgramCacheKey = () => 'lunar-dirt-v1';
+  material.needsUpdate = true;
+  return material;
 }
 
 function beam(THREE, parent, from, to, radius, finish) {
@@ -211,6 +244,12 @@ export function createVehicleVisual(THREE, scene) {
     seatTrim: material(THREE, 0x3c4247, 0.94), lamp: material(THREE, 0xe4e1d6, 0.40, 0.10),
     red: material(THREE, 0x7a4a3a, 0.78, 0.02),
   };
+  // Dedicated fender paint plus the lower frame/liner materials are the
+  // surfaces that collect dust. Keeping fender paint separate avoids dirtying
+  // the hood, doors and bed.
+  finish.fender = makeDirtMaterial(THREE, finish.blue.clone());
+  finish.frame = makeDirtMaterial(THREE, finish.frame);
+  finish.liner = makeDirtMaterial(THREE, finish.liner);
   // Smooth material for the sculpted hood. The rest of the body keeps its
   // flat-shaded faceted finish, but the hood's crown should read as a curve.
   const hoodMaterial = finish.blue.clone();
@@ -255,8 +294,8 @@ export function createVehicleVisual(THREE, scene) {
   // Body sides with tight wheel openings that clear the full suspension bump envelope.
   for (const side of [-1, 1]) {
     const z = side > 0 ? 0.855 : -0.925;
-    rover.add(makeArchSidePanel(THREE, 1.50, wheelCenterY, WHEEL_GEOMETRY.bodyArchRadius, 0.44, 2.13, -0.46, 0.32, z, 0.07, finish.blue));
-    rover.add(makeArchSidePanel(THREE, -1.50, wheelCenterY, WHEEL_GEOMETRY.bodyArchRadius, -2.28, -0.66, -0.46, 0.32, z, 0.07, finish.blue));
+    rover.add(makeArchSidePanel(THREE, 1.50, wheelCenterY, WHEEL_GEOMETRY.bodyArchRadius, 0.44, 2.13, -0.46, 0.32, z, 0.07, finish.fender));
+    rover.add(makeArchSidePanel(THREE, -1.50, wheelCenterY, WHEEL_GEOMETRY.bodyArchRadius, -2.28, -0.66, -0.46, 0.32, z, 0.07, finish.fender));
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.99, 0.43, 0.055), finish.blue);
     door.position.set(-0.10, -0.015, side * 0.921); door.castShadow = true; rover.add(door);
     const seam = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.43, 0.018), finish.blueEdge);
@@ -314,7 +353,7 @@ export function createVehicleVisual(THREE, scene) {
         new THREE.Vector3(2.10, -0.28, side * 0.80), 0.026, finish.frame);
       // Slanted body-coloured closeout panel covering the front lower corner
       // between the fender and the front bumper/chassis.
-      const frontApron = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.30, 0.05), finish.blue);
+      const frontApron = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.30, 0.05), finish.fender);
       frontApron.position.set(2.16, -0.18, side * 0.895);
       frontApron.rotation.z = -0.35;
       frontApron.castShadow = true; frontApron.receiveShadow = true;
@@ -636,17 +675,17 @@ export function createApolloVehicleVisual(THREE, scene) {
   for (const child of rover.userData.bodyChildren ?? []) rover.remove(child);
 
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const apolloMetal = material(THREE, 0xb9bcb8, 0.58, 0.32);
-  const apolloDark = material(THREE, 0x25292c, 0.82, 0.12);
+  const apolloMetal = makeDirtMaterial(THREE, material(THREE, 0xb9bcb8, 0.58, 0.32));
+  const apolloDark = makeDirtMaterial(THREE, material(THREE, 0x25292c, 0.82, 0.12));
   const apolloWhite = material(THREE, 0xd9d5ca, 0.72, 0.10);
   const apolloGold = material(THREE, 0xb48b47, 0.60, 0.42);
   const apolloSeat = material(THREE, 0x202428, 0.95, 0.02);
   const apolloWheelMetal = material(THREE, 0x999da0, 0.54, 0.38);
   const apolloTread = material(THREE, 0xb09a6a, 0.50, 0.45);
   const apolloSpring = material(THREE, 0xa7aaab, 0.38, 0.50);
-  const apolloFender = new THREE.MeshStandardMaterial({
+  const apolloFender = makeDirtMaterial(THREE, new THREE.MeshStandardMaterial({
     color: 0x9b7c55, roughness: 0.86, metalness: 0.06, side: THREE.DoubleSide,
-  });
+  }));
   // The LRV body sits much lower than the Scrambler tub. Keep its frame,
   // deck, seats and equipment in a dropped group while the solver-driven
   // suspension hardware stays at the true hub positions.

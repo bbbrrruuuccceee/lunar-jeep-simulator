@@ -55,6 +55,7 @@ function horizontal(v) {
  *   initialOpacity: number,
  *   opacity: number,
  *   seed: number,
+ *   stuck: boolean,
  *   center: { x: number, y: number, z: number },
  *   velocity: { x: number, y: number, z: number },
  * }} Puff
@@ -116,6 +117,24 @@ export class LunarRegolithSystem {
     this.puffs = [];
     this.cursor = 0;
 
+    // Vehicle interaction state. Only the active visual model contributes
+    // raycast targets; fender/chassis materials carry the dirt uniform state.
+    this.visualVehicle = null;
+    /** @type {any[]} */
+    this.dustColliders = [];
+    /** @type {any[]} */
+    this.dirtMaterials = [];
+    /** @type {Set<any>} */
+    this.dirtMaterialSet = new Set();
+    this.raycaster = new THREE.Raycaster();
+    this.rayDirection = new THREE.Vector3();
+    this.vehicleCenter = new THREE.Vector3();
+    this.raycastBudget = 18;
+    this.raycastsRemaining = 0;
+    this.raycastMaxAge = 2.2;
+    this.vehicleCollisionRadius = 5.5;
+    this.dirtSmoothing = 1.6;
+
     // Five fixed offsets in puff-radius units turn one cloud into one volume
     // without introducing particle behaviour.
     this.spriteOffsets = [
@@ -165,12 +184,67 @@ export class LunarRegolithSystem {
     return 0;
   }
 
+  /**
+   * Register the visual rover whose fenders/lower chassis receive dust.
+   * The existing syncVehicle signature stays unchanged.
+   * @param {any} model
+   */
+  setVehicleModel(model) {
+    this.visualVehicle = model ?? null;
+    this.dustColliders = [];
+    if (!model?.rover) return;
+    const colliders = [];
+    model.rover.traverse((object) => {
+      if (!object.isMesh) return;
+      const materials = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+      let dirtable = false;
+      for (const material of materials) {
+        const dirt = material?.userData?.dirt;
+        if (!dirt) continue;
+        dirtable = true;
+        if (!this.dirtMaterialSet.has(material)) {
+          this.dirtMaterialSet.add(material);
+          this.dirtMaterials.push(material);
+        }
+      }
+      if (dirtable) colliders.push(object);
+    });
+    this.dustColliders = colliders;
+    model.rover.updateMatrixWorld(true);
+  }
+
   reset() {
     for (const puff of this.puffs) puff.active = false;
     this.cursor = 0;
     this.emissionAccumulators.fill(0);
     this.wheelSamples.length = 0;
+    // The uniform eases back to zero; the next render frames visibly clean it.
+    for (const material of this.dirtMaterials) {
+      const dirt = material.userData?.dirt;
+      if (dirt) dirt.target = 0;
+    }
     this._uploadSprites();
+  }
+
+  /** Smoothly clean one vehicle's fenders and lower chassis. */
+  resetVehicleDirt(model) {
+    if (!model?.rover) return;
+    for (const puff of this.puffs) puff.active = false;
+    this.cursor = 0;
+    this.emissionAccumulators.fill(0);
+    this._uploadSprites();
+    model.rover.traverse((object) => {
+      if (!object.isMesh) return;
+      const materials = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+      for (const material of materials) {
+        const dirt = material?.userData?.dirt;
+        if (dirt) dirt.target = 0;
+      }
+    });
   }
 
   /**
@@ -190,6 +264,11 @@ export class LunarRegolithSystem {
     const bodyForward = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyQ);
     const bodySide = new THREE.Vector3(0, 0, 1).applyQuaternion(bodyQ);
     this.wheelSamples.length = 0;
+    if (this.visualVehicle?.rover) {
+      const rover = this.visualVehicle.rover;
+      rover.updateMatrixWorld(true);
+      this.vehicleCenter.set(rover.position.x, rover.position.y + 0.4, rover.position.z);
+    }
     for (const wheel of vehicle.wheels) {
       if (!wheel.contactPoint || !wheel.contactNormal || wheel.normalLoad <= 0) continue;
       const forward = wheel.contactForward ?? bodyForward;
@@ -224,8 +303,10 @@ export class LunarRegolithSystem {
   update(dt) {
     if (!(dt > 0)) return;
     this._updateViewportHeight();
+    this.raycastsRemaining = this.raycastBudget;
     this._emit(dt);
     this._integrate(dt);
+    this._updateDirt(dt);
     this._uploadSprites();
   }
 
@@ -248,6 +329,7 @@ export class LunarRegolithSystem {
       initialOpacity: this.initialOpacity,
       opacity: 0,
       seed: 0,
+      stuck: false,
       center: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
     }));
@@ -421,6 +503,7 @@ export class LunarRegolithSystem {
     side.normalize();
     puff.active = true;
     puff.age = 0;
+    puff.stuck = false;
     puff.initialRadius = this.initialRadius * (0.82 + random() * 0.36);
     puff.radius = puff.initialRadius;
     puff.initialOpacity = this.initialOpacity * (0.92 + random() * 0.08);
@@ -445,17 +528,83 @@ export class LunarRegolithSystem {
   _integrate(dt) {
     for (const puff of this.puffs) {
       if (!puff.active) continue;
+      if (!puff.stuck) {
+        this._collideWithVehicle(puff, dt);
+      }
       puff.age += dt;
-      puff.center.x += puff.velocity.x * dt;
-      puff.center.y += puff.velocity.y * dt;
-      puff.center.z += puff.velocity.z * dt;
-      puff.velocity.y -= this.gravity * dt;
+      if (!puff.stuck) {
+        puff.center.x += puff.velocity.x * dt;
+        puff.center.y += puff.velocity.y * dt;
+        puff.center.z += puff.velocity.z * dt;
+        puff.velocity.y -= this.gravity * dt;
+        const ground = this.heightAt(puff.center.x, puff.center.z);
+        if (puff.center.y <= ground) {
+          puff.active = false;
+          continue;
+        }
+      }
       puff.radius = puff.initialRadius + this.expansionCoefficient * Math.sqrt(puff.age);
       puff.opacity = puff.initialOpacity * Math.pow(puff.initialRadius / puff.radius, 3);
-      const ground = this.heightAt(puff.center.x, puff.center.z);
-      if (puff.center.y <= ground || puff.opacity < this.minimumOpacity) {
-        puff.active = false;
-      }
+      if (puff.opacity < this.minimumOpacity) puff.active = false;
+    }
+  }
+
+  /**
+   * Swept centre-ray against the active vehicle's fenders/lower chassis.
+   * A hit removes the inward normal component, damps the remaining velocity,
+   * sticks the cloud to the surface and raises the affected material's dirt
+   * target. Raycasts are capped per frame and only run for young puffs near
+   * the vehicle.
+   * @param {Puff} puff
+   * @param {number} dt
+   */
+  _collideWithVehicle(puff, dt) {
+    if (!this.visualVehicle || this.dustColliders.length === 0) return false;
+    if (this.raycastsRemaining <= 0 || puff.age > this.raycastMaxAge) return false;
+    if (puff.center.distanceToSquared(this.vehicleCenter)
+      > this.vehicleCollisionRadius * this.vehicleCollisionRadius) return false;
+    const speed = Math.hypot(puff.velocity.x, puff.velocity.y, puff.velocity.z);
+    if (speed < 1e-5) return false;
+    this.raycastsRemaining--;
+    this.rayDirection.set(
+      puff.velocity.x / speed, puff.velocity.y / speed, puff.velocity.z / speed,
+    );
+    this.raycaster.near = 0;
+    this.raycaster.far = speed * dt + puff.radius * 2.2;
+    this.raycaster.set(puff.center, this.rayDirection);
+    const hits = this.raycaster.intersectObjects(this.dustColliders, false);
+    if (hits.length === 0) return false;
+    const hit = hits[0];
+    const normal = hit.face
+      ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
+      : new this.THREE.Vector3(0, 1, 0);
+    if (normal.lengthSq() < 1e-8) normal.set(0, 1, 0);
+    if (normal.dot(this.rayDirection) > 0) normal.negate();
+    normal.normalize();
+    const normalSpeed = puff.velocity.dot(normal);
+    if (normalSpeed < 0) puff.velocity.addScaledVector(normal, -normalSpeed * 0.85);
+    puff.velocity.multiplyScalar(0.22);
+    if (puff.velocity.y > 0) puff.velocity.y *= 0.35;
+    puff.stuck = true;
+    puff.center.copy(hit.point).addScaledVector(normal, 0.015);
+    const material = Array.isArray(hit.object.material)
+      ? hit.object.material[hit.face?.materialIndex ?? 0]
+      : hit.object.material;
+    const dirt = material?.userData?.dirt;
+    if (dirt) {
+      dirt.target = Math.min(1, dirt.target + 0.008 + 0.012 * puff.opacity);
+    }
+    return true;
+  }
+
+  /** @param {number} dt */
+  _updateDirt(dt) {
+    const blend = 1 - Math.exp(-dt * this.dirtSmoothing);
+    for (const material of this.dirtMaterials) {
+      const dirt = material.userData?.dirt;
+      if (!dirt) continue;
+      dirt.level += (dirt.target - dirt.level) * blend;
+      dirt.uniform.value = dirt.level;
     }
   }
 

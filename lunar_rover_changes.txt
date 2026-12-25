@@ -1,9 +1,9 @@
 Lunar Rover Simulator — Change Summary
 =====================================
-Current version: V20.0 (lunar_rover_v20_0_domain_warp_dunes)
+Current version: V21.0 (lunar_rover_v21_0_dust_interaction)
 Project folder: /Users/bruceyan/Documents/deepseek-harness/Transport
 Local URL: http://127.0.0.1:52275/index.html (served by start_local.py)
-Browser cache-busting version: ?v=20.0
+Browser cache-busting version: ?v=21.0
 
 PHYSICS
 -------
@@ -189,6 +189,14 @@ VISUALS
   warmer colour, and render five billboards with procedural grain/speckle
   mottling in the fragment shader. Hard cap remains 100 puffs; terrain remains
   strictly static.
+- V21.0 dust-vehicle interaction and dirt accumulation: young dust puffs near the
+  active rover now raycast against fender/lower-chassis meshes (bounded to 18
+  rays per frame and gated by distance/age). Hit puffs slide along the surface
+  normal, lose their upward velocity, stick to the surface and never pass
+  through the body. Fender and lower-chassis materials carry a uDirtLevel
+  uniform via onBeforeCompile, with a mottled darkening shader and per-vehicle
+  collision accumulation. Reset Vehicle and scene regeneration clear puffs and
+  smoothly ease dirt back to 0.0 at 1.6 s-1.
 - V20.0 domain-warped dune terrain: replaced the thresholded wrinkle-ridge
   systems with two independent domain warp fields, a finer second warp, five
   randomly oriented ridged-noise dune scales, asymmetric crest profiles and
@@ -226,7 +234,7 @@ RECORD / REPLAY
 README / IMAGES
 ---------------
 - README.txt is replaced by README.md so GitHub renders Markdown and images.
-  The full version history is newest-first (currently V20.0 down to V7.1).
+  The full version history is newest-first (currently V21.0 down to V7.1).
 - media/ contains generated captures: rover hero, front suspension detail with
   the wheel removed, suspension working on the wave section, the 148 m
   test-track elevation profile, a 3D track overview and the 445-stone pile.
@@ -240,10 +248,10 @@ BUILD / UI
 - Project license: Apache License 2.0, copyright 2026 ASDFGhost. Added the full
   LICENSE text, a License section in README.md, and package.json author/license
   metadata.
-- Version text/title/footer updated to V20.0; all local module imports carry
-  ?v=20.0 cache-busting query strings.
+- Version text/title/footer updated to V21.0; all local module imports carry
+  ?v=21.0 cache-busting query strings.
 - index.html has Record and Replay buttons; Backspace cancels replay.
-- Tests are in diagnostics/*.mjs. Full suite passes after V20.0:
+- Tests are in diagnostics/*.mjs. Full suite passes after V21.0:
   terrain_audit, vehicle_visual_audit, suspension_connection_audit,
   wheel_clearance_test, small_stone_suspension_test, landing_droop_steer_test,
   drivetrain_traction_test, front_grip_test, high_speed_grip_test,
@@ -255,9 +263,9 @@ BUILD / UI
 BACKUPS
 -------
 - Current version stays uncompressed at:
-  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v20_0_domain_warp_dunes
+  /Users/bruceyan/Downloads/lunar rover sim/lunar_rover_v21_0_dust_interaction
 - All previous versions are archived in:
   /Users/bruceyan/Downloads/lunar rover sim/archive
-  (120 archives, maximum-compression .7z / .xz; validated with integrity tests).
+  (121 archives, maximum-compression .7z / .xz; validated with integrity tests).
 - Note: index.html cannot be opened directly via file:// because ES modules and
   fetch of GLB/textures are blocked; use a local HTTP server such as start_local.py.

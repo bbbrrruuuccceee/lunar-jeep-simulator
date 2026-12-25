@@ -1,6 +1,6 @@
 import * as THREE from '../three.module.js';
 import RAPIER from '../rapier.mjs';
-import { hashString, randAt, FlatLunarWorld } from './world.js?v=20.0';
+import { hashString, randAt, FlatLunarWorld } from './world.js?v=21.0';
 import {
   createVehiclePhysics,
   createVehicleVisual,
@@ -15,10 +15,10 @@ import {
   setSuspensionMode,
   refreshSuspensionSetup,
   applyVehicleProfile,
-} from './vehicle.js?v=20.0';
-import { RoverCamera } from './camera.js?v=20.0';
-import { loadMoonRock } from './rockModel.js?v=20.0';
-import { LunarRegolithSystem } from './regolith.js?v=20.0';
+} from './vehicle.js?v=21.0';
+import { RoverCamera } from './camera.js?v=21.0';
+import { loadMoonRock } from './rockModel.js?v=21.0';
+import { LunarRegolithSystem } from './regolith.js?v=21.0';
 
 const DT = 1 / 240;
 let suspensionMode = 'moon';
@@ -171,6 +171,7 @@ function setupGraphics() {
     THREE, world: lunarWorld, scene, heightmap: (x, z) => lunarWorld.heightAt(x, z),
   });
   lunarWorld.regolith = regolithSystem;
+  regolithSystem.setVehicleModel(roverModel);
   resize();
 }
 
@@ -448,6 +449,7 @@ function stepPhysics(deltaTime) {
     if (nextPosition.y < ground - 8) {
       resetVehicleOnPlane(THREE, chassis, lastSafe.x, lastSafe.z, vehicleSpawnHeight((x, z) => lunarWorld.heightAt(x, z), lastSafe.x, lastSafe.z));
       resetWheelStates(vehicle);
+      regolithSystem?.resetVehicleDirt(roverModel);
     }
     const postVelocity = chassis.linvel();
     travelledDistance += Math.hypot(postVelocity.x, postVelocity.y, postVelocity.z) * DT;
@@ -540,6 +542,7 @@ function applyVehicleMode(mode) {
   }
   for (const model of Object.values(vehicleModels)) model.rover.visible = true;
   roverModel = vehicleModels[mode];
+  regolithSystem?.setVehicleModel(roverModel);
   vehicleMode = mode;
   if (switching && vehicleRigs && physicsReady) loadActiveRuntime();
   vehicleButton.textContent = mode === 'apollo' ? 'Vehicle: Apollo LRV' : 'Vehicle: Scrambler';
@@ -567,6 +570,7 @@ function resetVehicleNow() {
   steeringWheelAngle = 0;
   handlePitch = 0;
   resetWheelStates(vehicle);
+  regolithSystem?.resetVehicleDirt(roverModel);
   rollover.reset();
 }
 
