@@ -102,10 +102,16 @@ function trackReliefAt(x, z) {
 
 const TERRAIN_CELL_SIZE = 18;
 const TERRAIN_CRATER_R_MIN = 0.18;
-const TERRAIN_CRATER_R_MAX = 10;
-const TERRAIN_CRATER_ALPHA = 1.30;
+const TERRAIN_CRATER_R_MAX = 11;
+const TERRAIN_CRATER_ALPHA = 1.28;
 const TERRAIN_CRATERS_PER_CELL = 1;
 const TERRAIN_MAX_CRATER_CACHE = 4096;
+const TERRAIN_HUGE_CELL_SIZE = 288;
+const TERRAIN_HUGE_R_MIN = 30;
+const TERRAIN_HUGE_R_MAX = 85;
+const TERRAIN_HUGE_ALPHA = 1.15;
+const TERRAIN_HUGE_PROBABILITY = 0.30;
+const TERRAIN_MAX_HUGE_CACHE = 512;
 const TERRAIN_WARP_STRENGTH = 44;
 const TERRAIN_WARP_STRENGTH_FINE = 16;
 
@@ -167,7 +173,7 @@ function createTerrainState(seed) {
       salt: 500 + i * 71,
     });
   }
-  return { seed, duneSystems, craterCache: new Map() };
+  return { seed, duneSystems, craterCache: new Map(), hugeCraterCache: new Map() };
 }
 
 function terrainDomainWarp(state, x, z) {
@@ -254,7 +260,7 @@ function terrainCraterCell(state, ix, iz) {
     );
     const centerX = (ix + 0.08 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 13, 223) * 0.84) * TERRAIN_CELL_SIZE;
     const centerZ = (iz + 0.08 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 17, 227) * 0.84) * TERRAIN_CELL_SIZE;
-    const depth = radius * (0.21 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 19, 229) * 0.10);
+    const depth = radius * (0.24 + terrainRandAt(state.seed, ix * 2 + i, iz * 2 + 19, 229) * 0.10);
     craters.push({
       x: centerX,
       z: centerZ,
@@ -316,17 +322,90 @@ function terrainCraterField(state, x, z) {
   return { height, rim, floor, ejecta };
 }
 
+function terrainHugeCraterCell(state, ix, iz) {
+  const key = `${ix},${iz}`;
+  const cached = state.hugeCraterCache.get(key);
+  if (cached) return cached;
+  const craters = [];
+  if (terrainRandAt(state.seed, ix, iz, 911) <= TERRAIN_HUGE_PROBABILITY) {
+    const u = terrainRandAt(state.seed, ix, iz, 913);
+    const base = Math.pow(TERRAIN_HUGE_R_MIN / TERRAIN_HUGE_R_MAX, TERRAIN_HUGE_ALPHA);
+    const radius = TERRAIN_HUGE_R_MIN * Math.pow(
+      1 - u * (1 - base), -1 / TERRAIN_HUGE_ALPHA,
+    );
+    const centerX = (ix + 0.06 + terrainRandAt(state.seed, ix, iz, 917) * 0.88) * TERRAIN_HUGE_CELL_SIZE;
+    const centerZ = (iz + 0.06 + terrainRandAt(state.seed, ix, iz, 919) * 0.88) * TERRAIN_HUGE_CELL_SIZE;
+    const depth = radius * (0.16 + terrainRandAt(state.seed, ix, iz, 923) * 0.08);
+    craters.push({
+      x: centerX,
+      z: centerZ,
+      radius,
+      depth,
+      floorRatio: 0.60 + terrainRandAt(state.seed, ix, iz, 929) * 0.12,
+      rimHeight: depth * (0.14 + terrainRandAt(state.seed, ix, iz, 937) * 0.08),
+      ejectaHeight: depth * (0.020 + terrainRandAt(state.seed, ix, iz, 941) * 0.018),
+    });
+  }
+  state.hugeCraterCache.set(key, craters);
+  if (state.hugeCraterCache.size > TERRAIN_MAX_HUGE_CACHE) {
+    const oldest = state.hugeCraterCache.keys().next().value;
+    if (oldest !== undefined) state.hugeCraterCache.delete(oldest);
+  }
+  return craters;
+}
+
+function terrainHugeCraterField(state, x, z) {
+  const cx = Math.floor(x / TERRAIN_HUGE_CELL_SIZE);
+  const cz = Math.floor(z / TERRAIN_HUGE_CELL_SIZE);
+  let height = 0;
+  let rim = 0;
+  let floor = 0;
+  let ejecta = 0;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const craters = terrainHugeCraterCell(state, cx + dx, cz + dz);
+      for (const crater of craters) {
+        const distance = Math.hypot(x - crater.x, z - crater.z);
+        const u = distance / crater.radius;
+        if (u > 2.35) continue;
+        let contribution = 0;
+        const floorEdge = crater.floorRatio;
+        if (u <= floorEdge) {
+          contribution = -crater.depth;
+          floor = Math.max(floor, 1 - terrainSmoothstep(floorEdge * 0.68, floorEdge, u));
+        } else if (u < 1) {
+          const t = (u - floorEdge) / (1 - floorEdge);
+          contribution = -crater.depth
+            + (crater.depth + crater.rimHeight) * t * t * (3 - 2 * t);
+          rim = Math.max(rim, terrainSmoothstep(0.80, 1, u));
+        } else if (u <= 1.2) {
+          contribution = crater.rimHeight * (1 - terrainSmoothstep(1, 1.2, u));
+          rim = Math.max(rim, 1 - terrainSmoothstep(1.05, 1.20, u));
+        } else {
+          const blanket = terrainSmoothstep(1.2, 1.42, u)
+            * (1 - terrainSmoothstep(1.75, 2.35, u));
+          contribution = crater.ejectaHeight * blanket;
+          ejecta = Math.max(ejecta, blanket);
+        }
+        height += contribution;
+      }
+    }
+  }
+  return { height, rim, floor, ejecta };
+}
+
 function terrainSample(state, x, z) {
   const micro = terrainMicroHeight(state, x, z);
   const dune = terrainDuneSample(state, x, z);
   const crater = terrainCraterField(state, x, z);
+  const huge = terrainHugeCraterField(state, x, z);
   return {
-    height: dune.height + crater.height + micro,
+    height: dune.height + crater.height + huge.height + micro,
     micro,
     ridge: dune.crest,
-    rim: crater.rim,
-    floor: crater.floor,
-    ejecta: crater.ejecta,
+    rim: Math.max(crater.rim, huge.rim),
+    floor: Math.max(crater.floor, huge.floor),
+    ejecta: Math.max(crater.ejecta, huge.ejecta),
   };
 }
 
